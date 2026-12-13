@@ -35,11 +35,13 @@
 ## 發佈新版本
 
 1. 改好程式並推到 `main`。
-2. 打上版本標籤並推送：
-   ```bash
-   git tag v1.1.0
-   git push origin v1.1.0
-   ```
+2. 建立版本標籤，兩種方式擇一：
+   - 網頁：repo 的 Releases → Draft a new release → Choose a tag 輸入 `v1.1.0`（Create new tag，目標 `main`）→ Publish release。約 10 分鐘後 exe 和 zip 會自動加到這個 Release。
+   - 指令：
+     ```bash
+     git tag v1.1.0
+     git push origin v1.1.0
+     ```
 3. GitHub Actions（`.github/workflows/release.yml`）會在 Windows 上編譯並建立 Release，不需要設定任何 secret。已安裝的使用者會在 6 小時內收到更新通知（或在「設定 → 版本與更新」手動檢查）。
 
 大亂鬥強度表在 `apps/frontend/src/helper/data/mayhem-augments.json`。只改這個檔案並推到 `main`（把 `updated` 日期改新），使用者下次開程式就會拿到新表，不必發新版本。

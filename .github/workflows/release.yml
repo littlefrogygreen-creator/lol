@@ -1,5 +1,6 @@
 # Builds the portable Windows exe and publishes it as a GitHub Release.
-# Trigger: push a tag like v1.2.0  (git tag v1.2.0 && git push origin v1.2.0)
+# Trigger: a new tag like v1.2.0, pushed with git or created on the website
+# (Releases -> Draft a new release -> new tag). The exe and zip are attached in ~10 min.
 # Installed copies find the release through the GitHub API and update themselves.
 name: Release
 
@@ -59,6 +60,11 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |
-                  gh release create "$GITHUB_REF_NAME" \
-                      out/LoLHelper.zip out/LoLHelper.exe \
-                      --title "LoL Helper $GITHUB_REF_NAME" --generate-notes
+                  # The release may already exist (created on the GitHub website with a new tag).
+                  if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+                      gh release upload "$GITHUB_REF_NAME" out/LoLHelper.zip out/LoLHelper.exe --clobber
+                  else
+                      gh release create "$GITHUB_REF_NAME" \
+                          out/LoLHelper.zip out/LoLHelper.exe \
+                          --title "LoL Helper $GITHUB_REF_NAME" --generate-notes
+                  fi
