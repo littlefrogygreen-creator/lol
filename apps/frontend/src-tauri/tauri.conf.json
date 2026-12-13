@@ -1,0 +1,71 @@
+{
+    "$schema": "../node_modules/@tauri-apps/cli/schema.json",
+    "build": {
+        "beforeBuildCommand": "bun run build",
+        "beforeDevCommand": "bun run dev",
+        "frontendDist": "../dist",
+        "devUrl": "http://localhost:3000"
+    },
+    "bundle": {
+        "active": true,
+        "category": "Game",
+        "copyright": "",
+        "targets": [
+            "nsis"
+        ],
+        "externalBin": [],
+        "icon": [
+            "icons/32x32.png",
+            "icons/128x128.png",
+            "icons/128x128@2x.png",
+            "icons/icon.icns",
+            "icons/icon.ico"
+        ],
+        "windows": {
+            "certificateThumbprint": null,
+            "digestAlgorithm": "sha256",
+            "timestampUrl": "",
+            "webviewInstallMode": {
+                "type": "downloadBootstrapper"
+            }
+        },
+        "longDescription": "",
+        "macOS": {
+            "entitlements": null,
+            "exceptionDomain": "",
+            "frameworks": [],
+            "providerShortName": null,
+            "signingIdentity": null
+        },
+        "resources": [],
+        "shortDescription": "LoL Helper",
+        "linux": {
+            "deb": {
+                "depends": []
+            }
+        },
+        "createUpdaterArtifacts": false
+    },
+    "productName": "LoL Helper",
+    "mainBinaryName": "LoLHelper",
+    "version": "1.0.0",
+    "identifier": "com.lolhelper.desktop",
+    "app": {
+        "windows": [
+            {
+                "label": "main",
+                "fullscreen": false,
+                "height": 860,
+                "width": 1500,
+                "minWidth": 800,
+                "minHeight": 480,
+                "resizable": true,
+                "title": "LoL Helper",
+                "useHttpsScheme": true
+            }
+        ],
+        "security": {
+            "csp": null
+        }
+    }
+}

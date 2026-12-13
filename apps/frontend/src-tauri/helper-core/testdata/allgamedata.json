@@ -1,0 +1,49 @@
+{
+  "activePlayer": {
+    "riotId": "Dondo#TW2",
+    "summonerName": "Dondo#TW2",
+    "fullRunes": { "generalRunes": [ { "id": 8005 }, { "id": 8347 } ] }
+  },
+  "allPlayers": [
+    {
+      "championName": "凱莎", "rawChampionName": "game_character_displayname_Kaisa",
+      "isBot": false, "position": "BOTTOM", "riotId": "Dondo#TW2", "team": "ORDER",
+      "items": [],
+      "runes": { "primaryRuneTree": { "id": 8000 }, "secondaryRuneTree": { "id": 8300 } },
+      "summonerSpells": {
+        "summonerSpellOne": { "displayName": "閃現", "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName" },
+        "summonerSpellTwo": { "displayName": "治癒", "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerHeal_DisplayName" }
+      }
+    },
+    {
+      "championName": "歐拉夫", "rawChampionName": "game_character_displayname_Olaf",
+      "isBot": false, "position": "JUNGLE", "riotId": "無冠名人唐#TW2", "team": "ORDER",
+      "items": [],
+      "summonerSpells": {
+        "summonerSpellOne": { "displayName": "懲戒", "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerSmite_DisplayName" },
+        "summonerSpellTwo": { "displayName": "閃現", "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName" }
+      }
+    },
+    {
+      "championName": "犽宿", "rawChampionName": "game_character_displayname_Yasuo",
+      "isBot": false, "position": "BOTTOM", "riotId": "Yen#TW2", "team": "CHAOS",
+      "items": [ { "itemID": 3158 }, { "itemID": 1055 } ],
+      "runes": { "primaryRuneTree": { "id": 8000 }, "secondaryRuneTree": { "id": 8300 } },
+      "summonerSpells": {
+        "summonerSpellOne": { "displayName": "閃現", "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName" },
+        "summonerSpellTwo": { "displayName": "虛弱", "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerExhaust_DisplayName" }
+      }
+    },
+    {
+      "championName": "李星", "rawChampionName": "game_character_displayname_LeeSin",
+      "isBot": false, "position": "JUNGLE", "riotId": "Jg#TW2", "team": "CHAOS",
+      "items": [],
+      "summonerSpells": {
+        "summonerSpellOne": { "displayName": "懲戒", "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerSmite_DisplayName" },
+        "summonerSpellTwo": { "displayName": "閃現", "rawDisplayName": "GeneratedTip_SummonerSpell_SummonerFlash_DisplayName" }
+      }
+    }
+  ],
+  "events": { "Events": [] },
+  "gameData": { "gameMode": "CLASSIC", "gameTime": 337.5, "mapNumber": 11 }
+}

@@ -1,0 +1,21 @@
+{
+  "phase": "GameStart",
+  "map": { "gameMode": "CLASSIC" },
+  "gameData": {
+    "gameId": 123,
+    "teamOne": [
+      { "championId": 157, "puuid": "yasuo-puuid", "selectedPosition": "BOTTOM" },
+      { "championId": 64, "puuid": "lee-puuid", "selectedPosition": "JUNGLE" }
+    ],
+    "teamTwo": [
+      { "championId": 145, "puuid": "me-puuid", "selectedPosition": "BOTTOM" },
+      { "championId": 2, "puuid": "olaf-puuid", "selectedPosition": "JUNGLE" }
+    ],
+    "playerChampionSelections": [
+      { "championId": 157, "puuid": "yasuo-puuid", "spell1Id": 4, "spell2Id": 3 },
+      { "championId": 64, "puuid": "lee-puuid", "spell1Id": 11, "spell2Id": 4 },
+      { "championId": 145, "puuid": "me-puuid", "spell1Id": 4, "spell2Id": 7 },
+      { "championId": 2, "puuid": "olaf-puuid", "spell1Id": 11, "spell2Id": 4 }
+    ]
+  }
+}

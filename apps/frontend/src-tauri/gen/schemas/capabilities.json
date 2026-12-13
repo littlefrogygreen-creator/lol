@@ -1,0 +1,1 @@
+{"desktop-capability":{"identifier":"desktop-capability","description":"","local":true,"windows":["main","overlay"],"permissions":["core:default","opener:default","window-state:default","shell:allow-open","core:window:allow-start-dragging","core:window:allow-set-focus"],"platforms":["macOS","windows","linux"]}}
