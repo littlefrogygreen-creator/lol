@@ -13,7 +13,10 @@ use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 #[serde(rename_all = "camelCase")]
 pub struct OcrLine {
     pub text: String,
+    pub x: f64,
     pub y: f64,
+    pub w: f64,
+    pub h: f64,
 }
 
 pub struct Ocr {
@@ -80,14 +83,20 @@ impl Ocr {
             let mut out = Vec::new();
             for line in result.Lines()? {
                 let text = line.Text()?.to_string();
-                let y = line
-                    .Words()?
-                    .into_iter()
-                    .next()
-                    .and_then(|w| w.BoundingRect().ok())
-                    .map(|r| r.Y as f64)
-                    .unwrap_or(0.0);
-                out.push(OcrLine { text, y });
+                // Union of the word boxes.
+                let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+                for w in line.Words()? {
+                    if let Ok(r) = w.BoundingRect() {
+                        x0 = x0.min(r.X as f64);
+                        y0 = y0.min(r.Y as f64);
+                        x1 = x1.max((r.X + r.Width) as f64);
+                        y1 = y1.max((r.Y + r.Height) as f64);
+                    }
+                }
+                if x0 > x1 {
+                    (x0, y0, x1, y1) = (0.0, 0.0, 0.0, 0.0);
+                }
+                out.push(OcrLine { text, x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
             }
             Ok(out)
         };

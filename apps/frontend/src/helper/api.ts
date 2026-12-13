@@ -39,6 +39,7 @@ export type HelperConfig = {
     };
     autoSwitchTab: boolean;
     focusOnChampSelect: boolean;
+    aramAugments: boolean;
     onboarded: boolean;
     /** Look up the enemy team's recent games when a match starts. */
     scoutEnemies: boolean;
@@ -244,6 +245,20 @@ export type HighEloResult = {
     state: HighEloState;
 };
 
+export type AugmentHit = {
+    id: number;
+    name: string;
+    tier: string;
+    rarity: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+    score: number;
+};
+
+export type AugmentView = { hits: AugmentHit[]; preview: boolean };
+
 export type Release = {
     version: string;
     notes: string;
@@ -301,6 +316,8 @@ export const api = {
         call<HighEloResult>("get_highelo_runes", { championId, position }),
     applyRunePage: (name: string, page: RunePage) =>
         call<void>("apply_rune_page", { name, page }),
+    getAugments: () => call<AugmentView>("get_augments"),
+    previewAugments: () => call<void>("preview_augments"),
     getUpdateInfo: () => call<UpdateInfo>("get_update_info"),
     checkUpdate: () => call<UpdateInfo>("check_update"),
     installUpdate: () => call<void>("install_update"),

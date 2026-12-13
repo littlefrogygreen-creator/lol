@@ -1,7 +1,10 @@
 import { Component, For, Show, createMemo, createSignal } from "solid-js";
 import { Augment, mayhemData as data } from "./mayhem";
 import { ARCANE } from "./ddragon";
-import { ChampArt, Seg } from "./ui";
+import { api } from "./api";
+import { TIER_STYLE } from "./AugmentOverlay";
+import { helper } from "./store";
+import { ChampArt, Seg, Toggle } from "./ui";
 
 type Rarity = "all" | "prismatic" | "gold" | "silver";
 
@@ -74,6 +77,43 @@ export const AramPage: Component = () => {
                         placeholder="搜尋卡片"
                         value={q()}
                         onInput={(e) => setQ(e.currentTarget.value)}
+                    />
+                </div>
+
+                <div class="relative hx-panel hx-rise flex items-center gap-5 px-5 py-4 mb-4" style={{ "--edge": "var(--cyan)" }}>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <For each={["S", "A", "B"]}>
+                            {(t) => (
+                                <span
+                                    class="hx-tc text-[17px] leading-none px-2.5 py-1.5"
+                                    style={{
+                                        background: TIER_STYLE[t].color,
+                                        color: TIER_STYLE[t].ink,
+                                        "clip-path": "var(--hexcap)",
+                                    }}
+                                >
+                                    {t}
+                                </span>
+                            )}
+                        </For>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <div class="hx-tc text-[18px] text-ink">遊戲中自動標示卡片強度</div>
+                        <div class="hx-body text-[14px] text-ink-soft leading-snug">
+                            選卡時，每張卡上方會出現它的等級，最強的那張會發光。
+                        </div>
+                    </div>
+                    <button
+                        class="hx-btn hx-btn-ghost hx-btn-sm shrink-0"
+                        onClick={() => api.previewAugments()}
+                        title="在畫面上顯示 8 秒範例"
+                    >
+                        <span>預覽</span>
+                    </button>
+                    <Toggle
+                        label="遊戲中自動標示卡片強度"
+                        value={helper.config.aramAugments}
+                        onChange={(v) => helper.updateConfig((c) => (c.aramAugments = v))}
                     />
                 </div>
 

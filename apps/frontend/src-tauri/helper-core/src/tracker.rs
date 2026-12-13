@@ -206,6 +206,10 @@ impl Tracker {
     }
 
     /// The game itself is running (Live Client data available).
+    pub fn game_mode(&self) -> &str {
+        self.game.as_ref().map(|g| g.game_mode.as_str()).unwrap_or("")
+    }
+
     pub fn is_live(&self) -> bool {
         self.real_game && !self.loading
     }

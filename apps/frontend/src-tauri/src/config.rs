@@ -130,6 +130,8 @@ pub struct HelperConfig {
     pub auto_switch_tab: bool,
     /// Bring the window to front when champ select starts.
     pub focus_on_champ_select: bool,
+    /// ARAM Mayhem: read the augment cards on screen and show their tier above them.
+    pub aram_augments: bool,
     /// First-run guide completed.
     pub onboarded: bool,
 }
@@ -153,6 +155,7 @@ impl Default for HelperConfig {
             hotkeys: HotkeyConfig::default(),
             auto_switch_tab: true,
             focus_on_champ_select: false,
+            aram_augments: true,
             onboarded: false,
         }
     }

@@ -9,7 +9,6 @@ import {
     onMount,
 } from "solid-js";
 import toast from "solid-toast";
-import App from "../App";
 import { api, onEvent, PHASE_LABEL } from "./api";
 import { AramPage } from "./AramPage";
 import { ARCANE, loadDDragon } from "./ddragon";
@@ -21,6 +20,7 @@ import { SettingsPage } from "./SettingsPage";
 import { helper } from "./store";
 import { ChampArt, Graffiti, Toggle } from "./ui";
 import { MapPage } from "./MapPage";
+import { DraftPage } from "./DraftPage";
 import { UpdateBanner } from "./UpdateBanner";
 import { initUpdates } from "./update";
 
@@ -221,11 +221,7 @@ export const Shell: Component = () => {
             <UpdateBanner />
             <main class="flex-1 min-h-0 relative">
                 <TabPane visible={tab() === "draft"}>
-                    <div class="absolute inset-0 px-5 pb-5 pt-1">
-                        <div class="hx-dark h-full overflow-hidden relative">
-                            <App />
-                        </div>
-                    </div>
+                    <DraftPage />
                 </TabPane>
                 <TabPane visible={tab() === "runes"}>
                     <RunesPage active={tab() === "runes"} />

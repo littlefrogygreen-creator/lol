@@ -199,6 +199,16 @@ fn test_voice(state: tauri::State<'_, SharedState>, text: String) {
 }
 
 #[tauri::command]
+fn get_augments(state: tauri::State<'_, SharedState>) -> helper::AugmentView {
+    state.augments.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn preview_augments(app: tauri::AppHandle, state: tauri::State<'_, SharedState>) {
+    helper::preview_augments(&app, &state);
+}
+
+#[tauri::command]
 async fn capture_preview(state: tauri::State<'_, SharedState>) -> Result<helper::PreviewImage, String> {
     let tx = state.ocr_tx.lock().unwrap().clone().ok_or("此功能僅支援 Windows")?;
     let (reply_tx, reply_rx) = std::sync::mpsc::channel();
@@ -270,6 +280,8 @@ fn main() {
             get_recommended_runes,
             get_highelo_runes,
             apply_rune_page,
+            get_augments,
+            preview_augments,
             updater::check_update,
             updater::get_update_info,
             updater::install_update

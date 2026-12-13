@@ -4,6 +4,7 @@
 //! - `live`: parsing the Live Client Data API (port 2999)
 //! - `tracker`: flash timers, alerts and snapshots for the UI
 
+pub mod augments;
 pub mod chat;
 pub mod image;
 pub mod live;

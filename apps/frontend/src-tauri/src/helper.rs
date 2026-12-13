@@ -7,7 +7,8 @@ use helper_core::live::{parse_all_game_data, parse_champion_summary, parse_gamef
 use helper_core::tracker::{AlertKind, GameChange, Snapshot, Tracker};
 use serde::Serialize;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use helper_core::augments::AugmentHit;
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager};
@@ -69,7 +70,20 @@ pub struct PreviewImage {
     pub lines: Vec<String>,
 }
 
+/// Augment cards currently on screen. Coordinates are fractions of the game window.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AugmentView {
+    pub hits: Vec<AugmentHit>,
+    pub preview: bool,
+    #[serde(skip)]
+    pub preview_until: f64,
+}
+
 pub struct Shared {
+    pub augments: Mutex<AugmentView>,
+    /// The full-screen augment badge window: left out of our own-window masking.
+    pub augment_hwnd: AtomicIsize,
     pub config: RwLock<HelperConfig>,
     pub config_path: PathBuf,
     pub tracker: Mutex<Tracker>,
@@ -132,6 +146,8 @@ pub fn create(app: &AppHandle, lcu: Arc<Lcu>) -> SharedState {
     let cfg = config::load(&config_path);
     let tracker = Tracker::new(cfg.tracker.clone());
     Arc::new(Shared {
+        augments: Mutex::new(AugmentView::default()),
+        augment_hwnd: AtomicIsize::new(0),
         config: RwLock::new(cfg),
         config_path,
         tracker: Mutex::new(tracker),
@@ -449,6 +465,8 @@ fn start_ocr_thread(app: AppHandle, shared: SharedState) {
         let mut last_ocr = Instant::now() - Duration::from_secs(60);
         let mut last_mode_check = Instant::now() - Duration::from_secs(60);
         let mut window_mode: &'static str = "";
+        let mut last_aug = Instant::now() - Duration::from_secs(60);
+        let mut aug_misses = 0u32;
         shared.status.lock().unwrap().ocr_languages = ocr::available_languages();
 
         loop {
@@ -511,6 +529,29 @@ fn start_ocr_thread(app: AppHandle, shared: SharedState) {
                 last_fp.clear();
             }
 
+            // ARAM Mayhem augment cards (independent of chat reading).
+            let aug_on = cfg.aram_augments && engine.is_some() && {
+                let t = shared.tracker.lock().unwrap();
+                t.is_live() && helper_core::augments::mode_has_augments(t.game_mode())
+            };
+            if aug_on {
+                if last_aug.elapsed() > Duration::from_millis(900) {
+                    last_aug = Instant::now();
+                    let found = game.filter(|g| !g.minimized && g.w > 100 && g.h > 100).and_then(|g| {
+                        scan_augments(
+                            &mut capturer,
+                            engine.as_ref().unwrap(),
+                            g,
+                            cfg.capture_window && window_mode != "fullscreen",
+                            shared.augment_hwnd.load(Ordering::Relaxed),
+                        )
+                    });
+                    set_augments(&app, &shared, found.unwrap_or_default(), &mut aug_misses);
+                }
+            } else if !shared.augments.lock().unwrap().preview {
+                set_augments(&app, &shared, Vec::new(), &mut aug_misses);
+            }
+
             let live = shared.tracker.lock().unwrap().is_live();
             let active = cfg.chat_ocr && live && engine.is_some();
             shared.status.lock().unwrap().ocr_active = active;
@@ -545,7 +586,7 @@ fn start_ocr_thread(app: AppHandle, shared: SharedState) {
             // A screen capture also contains whatever is on top of the game: cut out our
             // own windows at least.
             let covered = match img.as_mut() {
-                Some((img, false)) => mask_own_windows(img, rect.x, rect.y, g.hwnd),
+                Some((img, false)) => mask_own_windows(img, rect.x, rect.y, g.hwnd, shared.augment_hwnd.load(Ordering::Relaxed)),
                 _ => 0.0,
             };
             let img = img.map(|(img, _)| img);
@@ -615,6 +656,102 @@ fn start_ocr_thread(app: AppHandle, shared: SharedState) {
     });
 }
 
+/// Where the augment cards appear, as fractions of the game window (x, y, w, h).
+#[cfg(windows)]
+const AUGMENT_REGION: (f64, f64, f64, f64) = (0.08, 0.10, 0.84, 0.66);
+
+/// Reads the centre of the game window and returns the augment cards found there,
+/// in fractions of the game window.
+#[cfg(windows)]
+fn scan_augments(
+    capturer: &mut crate::win::capture::Capturer,
+    engine: &crate::win::ocr::Ocr,
+    g: crate::win::window::GameWindow,
+    allow_window: bool,
+    skip_hwnd: isize,
+) -> Option<Vec<AugmentHit>> {
+    use crate::win::capture::Rect;
+    use helper_core::augments::{match_cards, TextBox};
+    use helper_core::image::preprocess_for_ocr;
+    let (fx, fy, fw, fh) = AUGMENT_REGION;
+    let rect = Rect {
+        x: g.x + (fx * g.w as f64) as i32,
+        y: g.y + (fy * g.h as f64) as i32,
+        w: (fw * g.w as f64) as i32,
+        h: (fh * g.h as f64) as i32,
+    };
+    let (mut img, from_window) = capturer.grab_game(g.hwnd, rect, allow_window)?;
+    if !from_window {
+        mask_own_windows(&mut img, rect.x, rect.y, g.hwnd, skip_hwnd);
+    }
+    let img = img.downscale(engine.max_dim as usize);
+    // Small windows: enlarge a little so the titles stay readable.
+    let scale = if img.height < 560 { 1.5 } else { 1.0 };
+    let pre = preprocess_for_ocr(&img, scale);
+    let lines = engine.recognize(&pre).ok()?;
+    let boxes: Vec<TextBox> = lines
+        .into_iter()
+        .map(|l| TextBox { text: l.text, x: l.x, y: l.y, w: l.w, h: l.h })
+        .collect();
+    let hits = match_cards(&boxes, pre.width as f64, pre.height as f64)
+        .into_iter()
+        .map(|mut h| {
+            h.x = fx + h.x * fw;
+            h.w *= fw;
+            h.y = fy + h.y * fh;
+            h.h *= fh;
+            h
+        })
+        .collect();
+    Some(hits)
+}
+
+/// Updates the cards on screen; they disappear after two passes without any.
+fn set_augments(app: &AppHandle, shared: &Shared, hits: Vec<AugmentHit>, misses: &mut u32) {
+    let mut view = shared.augments.lock().unwrap();
+    if hits.is_empty() {
+        *misses += 1;
+        if view.hits.is_empty() || (*misses < 2 && !view.preview) {
+            return;
+        }
+        *view = AugmentView::default();
+    } else {
+        *misses = 0;
+        let same = view.hits.len() == hits.len()
+            && view.hits.iter().zip(&hits).all(|(a, b)| a.id == b.id && (a.x - b.x).abs() < 0.01 && (a.y - b.y).abs() < 0.01);
+        if same && !view.preview {
+            return;
+        }
+        *view = AugmentView { hits, preview: false, preview_until: 0.0 };
+    }
+    let _ = app.emit("helper:augments", &*view);
+}
+
+/// Sample cards on screen for a few seconds, so the user can see what it looks like.
+pub fn preview_augments(app: &AppHandle, shared: &Shared) {
+    let picks = [(3081, 0.215), (1005, 0.432), (2043, 0.649)];
+    let hits = picks
+        .iter()
+        .filter_map(|(id, x)| {
+            let a = helper_core::augments::by_id(*id)?;
+            Some(AugmentHit {
+                id: *id,
+                name: a.zh.clone(),
+                tier: a.tier.clone(),
+                rarity: a.rarity.clone(),
+                x: *x,
+                y: 0.395,
+                w: 0.136,
+                h: 0.03,
+                score: 1.0,
+            })
+        })
+        .collect();
+    let view = AugmentView { hits, preview: true, preview_until: shared.now() + 8.0 };
+    let _ = app.emit("helper:augments", &view);
+    *shared.augments.lock().unwrap() = view;
+}
+
 /// Upscale small chat text: 3x reads the tiny red enemy names noticeably better than 2x.
 #[cfg(windows)]
 fn ocr_scale(img: &helper_core::image::Bgra, max_dim: u32) -> f64 {
@@ -626,10 +763,14 @@ fn ocr_scale(img: &helper_core::image::Bgra, max_dim: u32) -> f64 {
 /// position `ox, oy`), so the OCR never reads the helper's own text. Returns the share of
 /// the image that was covered.
 #[cfg(windows)]
-fn mask_own_windows(img: &mut helper_core::image::Bgra, ox: i32, oy: i32, game_hwnd: isize) -> f64 {
+fn mask_own_windows(img: &mut helper_core::image::Bgra, ox: i32, oy: i32, game_hwnd: isize, skip: isize) -> f64 {
     let total = (img.width * img.height).max(1) as f64;
     let mut painted = 0usize;
-    for (_, (x, y, w, h)) in crate::win::window::own_windows_above(game_hwnd) {
+    for (hwnd, (x, y, w, h)) in crate::win::window::own_windows_above(game_hwnd) {
+        // The badge window is mostly transparent and kept out of captures.
+        if hwnd == skip {
+            continue;
+        }
         painted += img.blank((x - ox) as i64, (y - oy) as i64, w as i64, h as i64);
     }
     (painted as f64 / total).min(1.0)
@@ -666,7 +807,7 @@ fn screen_preview(
     }
     let mut img = img.ok_or("擷取畫面失敗")?;
     if !excluded {
-        mask_own_windows(&mut img, rect.x, rect.y, game_hwnd);
+        mask_own_windows(&mut img, rect.x, rect.y, game_hwnd, 0);
     }
     Ok(img)
 }
@@ -791,7 +932,80 @@ pub fn create_overlay(app: &AppHandle) -> tauri::Result<()> {
         .inner_size(w, h)
         .build()?;
     let _ = win.set_ignore_cursor_events(true);
+
+    // Full-game-size, click-through window for the augment tier badges.
+    let aug = WebviewWindowBuilder::new(app, "augments", WebviewUrl::App("augments.html".into()))
+        .title("LoL Helper Augments")
+        .transparent(true)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .shadow(false)
+        .focused(false)
+        .focusable(false)
+        .visible(false)
+        .inner_size(960.0, 540.0)
+        .build()?;
+    let _ = aug.set_ignore_cursor_events(true);
+    #[cfg(windows)]
+    if let Ok(h) = aug.hwnd() {
+        // Keep the badges out of our own screen captures (and stream captures).
+        crate::win::window::exclude_from_capture(h.0 as isize, true);
+        state.augment_hwnd.store(h.0 as isize, Ordering::Relaxed);
+    }
     Ok(())
+}
+
+/// Shows the augment badge window over the game (or the primary screen for a preview).
+#[cfg(windows)]
+fn place_augment_window(
+    app: &AppHandle,
+    shared: &Shared,
+    game: Option<crate::win::window::GameWindow>,
+    st: &mut (bool, Option<(i32, i32, i32, i32)>),
+    bump: bool,
+) {
+    use tauri::{PhysicalPosition, PhysicalSize};
+    let Some(win) = app.get_webview_window("augments") else { return };
+    let (has_hits, preview, expired) = {
+        let v = shared.augments.lock().unwrap();
+        (!v.hits.is_empty(), v.preview, v.preview && v.preview_until < shared.now())
+    };
+    if expired {
+        *shared.augments.lock().unwrap() = AugmentView::default();
+        let _ = app.emit("helper:augments", AugmentView::default());
+    }
+    let reference = match game {
+        Some(g) => Some((g.x, g.y, g.w, g.h)),
+        None if preview => win
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .map(|m| (m.position().x, m.position().y, m.size().width as i32, m.size().height as i32)),
+        None => None,
+    };
+    let show = has_hits && !expired && reference.is_some();
+    if show {
+        let r = reference.unwrap();
+        if st.1 != Some(r) {
+            let _ = win.set_position(PhysicalPosition::new(r.0, r.1));
+            let _ = win.set_size(PhysicalSize::new(r.2 as u32, r.3 as u32));
+            st.1 = Some(r);
+        }
+        if !st.0 {
+            let _ = win.show();
+            st.0 = true;
+        }
+        if bump {
+            if let Ok(h) = win.hwnd() {
+                crate::win::window::bump_topmost(h.0 as isize);
+            }
+        }
+    } else if st.0 {
+        let _ = win.hide();
+        st.0 = false;
+    }
 }
 
 #[cfg(windows)]
@@ -805,9 +1019,17 @@ fn start_overlay_thread(app: AppHandle, shared: SharedState) {
         let mut last_size = (0.0, 0.0);
         let mut last_mode: Option<(bool, bool)> = None;
         let mut ticks = 0u64;
+        let mut aug_state = (false, None);
         loop {
             std::thread::sleep(Duration::from_millis(200));
             ticks += 1;
+            place_augment_window(
+                &app,
+                &shared,
+                find_game_window().filter(|g| !g.minimized && g.w > 100),
+                &mut aug_state,
+                ticks % 10 == 5,
+            );
             let Some(win) = app.get_webview_window("overlay") else { continue };
             let cfg = shared.cfg();
             let edit = shared.overlay_edit.load(Ordering::Relaxed);

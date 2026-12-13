@@ -63,6 +63,7 @@ export const DEFAULT_CONFIG: HelperConfig = {
     },
     autoSwitchTab: true,
     focusOnChampSelect: false,
+    aramAugments: true,
     onboarded: false,
     scoutEnemies: true,
     collectHighelo: true,
@@ -353,6 +354,10 @@ export function createMock(params: URLSearchParams) {
             case "apply_rune_page":
                 if (params.has("runesfull"))
                     throw "符文頁已滿：請在客戶端刪掉一頁，或把目前這頁設成可編輯。";
+                return;
+            case "get_augments":
+                return { hits: [], preview: false };
+            case "preview_augments":
                 return;
             case "get_update_info":
             case "check_update":
