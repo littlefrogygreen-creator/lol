@@ -915,6 +915,7 @@ pub fn overlay_logical_size(cfg: &config::OverlayConfig) -> (f64, f64) {
     }
 }
 
+#[cfg_attr(not(windows), allow(unused_variables))]
 pub fn create_overlay(app: &AppHandle) -> tauri::Result<()> {
     use tauri::{WebviewUrl, WebviewWindowBuilder};
     let state = app.state::<SharedState>();
@@ -932,9 +933,21 @@ pub fn create_overlay(app: &AppHandle) -> tauri::Result<()> {
         .visible(false)
         .inner_size(w, h)
         .build()?;
+    // GTK cannot do this on a window that has never been shown; on Windows it is fine.
+    #[cfg(windows)]
     let _ = win.set_ignore_cursor_events(true);
+    crate::crash::log("overlay window ready");
+    if let Err(e) = create_augment_window(app) {
+        crate::crash::log(&format!("augment window failed: {e}"));
+    }
+    Ok(())
+}
 
-    // Full-game-size, click-through window for the augment tier badges.
+/// Full-game-size, click-through window for the augment tier badges.
+#[cfg_attr(not(windows), allow(unused_variables))]
+fn create_augment_window(app: &AppHandle) -> tauri::Result<()> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    let state = app.state::<SharedState>();
     let aug = WebviewWindowBuilder::new(app, "augments", WebviewUrl::App("augments.html".into()))
         .title("LoL Helper Augments")
         .transparent(true)
@@ -948,6 +961,7 @@ pub fn create_overlay(app: &AppHandle) -> tauri::Result<()> {
         .visible(false)
         .inner_size(960.0, 540.0)
         .build()?;
+    #[cfg(windows)]
     let _ = aug.set_ignore_cursor_events(true);
     #[cfg(windows)]
     if let Ok(h) = aug.hwnd() {
@@ -955,6 +969,7 @@ pub fn create_overlay(app: &AppHandle) -> tauri::Result<()> {
         crate::win::window::exclude_from_capture(h.0 as isize, true);
         state.augment_hwnd.store(h.0 as isize, Ordering::Relaxed);
     }
+    crate::crash::log("augment window ready");
     Ok(())
 }
 

@@ -4,6 +4,7 @@
 )]
 
 mod config;
+mod crash;
 mod helper;
 mod hotkeys;
 mod lcu;
@@ -223,10 +224,12 @@ async fn capture_preview(state: tauri::State<'_, SharedState>) -> Result<helper:
 }
 
 fn main() {
+    crash::install();
     let lcu = Arc::new(lcu::Lcu::new());
+    crash::log("lcu client ready");
 
-    tauri::Builder::default()
-        .plugin(tauri_plugin_window_state::Builder::new().with_denylist(&["overlay"]).build())
+    let result = tauri::Builder::default()
+        .plugin(tauri_plugin_window_state::Builder::new().with_denylist(&["overlay", "augments"]).build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_process::init())
@@ -237,14 +240,20 @@ fn main() {
                 .build(),
         )
         .setup(move |app| {
+            crash::log("setup");
             let handle = app.handle().clone();
             let shared = helper::create(&handle, lcu.clone());
             app.manage(shared.clone());
             app.manage(hotkeys::HotkeyMap::default());
             app.manage(updater::UpdateState::default());
+            crash::log("state ready");
             updater::start(handle.clone());
-            helper::create_overlay(&handle)?;
+            // The in-game windows are optional: without them the app still works.
+            if let Err(e) = helper::create_overlay(&handle) {
+                crash::log(&format!("overlay window failed: {e}"));
+            }
             helper::start(handle, shared);
+            crash::log("started");
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -286,6 +295,8 @@ fn main() {
             updater::get_update_info,
             updater::install_update
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .run(tauri::generate_context!());
+    if let Err(e) = result {
+        crash::fatal(&format!("{e}"));
+    }
 }
