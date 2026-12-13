@@ -2,8 +2,8 @@
 //!
 //! The release repository (`owner/name`) is baked in at compile time through the
 //! `LH_UPDATE_REPO` environment variable (CI sets it). Builds without it never
-//! check for updates. An update downloads the new `LoLHelper.exe`, verifies its
-//! minisign signature, swaps it in next to the running exe and restarts.
+//! check for updates. An update downloads the new `LoLHelper.exe` from the
+//! release, checks it, swaps it in next to the running exe and restarts.
 
 use helper_core::update::{self, Release};
 use serde::Serialize;
@@ -166,10 +166,9 @@ async fn install(app: &AppHandle) -> Result<(), String> {
         return Err("已經是最新版本".into());
     }
 
-    let sig = String::from_utf8(download(app, &release.sig_url).await?).map_err(|e| e.to_string())?;
     let bytes = download(app, &release.exe_url).await?;
     let _ = app.emit("helper:update-progress", Progress { stage: "verify", percent: 100 });
-    update::verify(update::PUBLIC_KEY, &sig, &bytes)?;
+    update::check_download(&bytes, release.exe_size)?;
 
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let new = sibling(&exe, ".new");

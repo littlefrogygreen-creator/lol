@@ -264,7 +264,7 @@ export type Release = {
     notes: string;
     publishedAt: string;
     exeUrl: string;
-    sigUrl: string;
+    exeSize: number;
 };
 
 export type UpdateInfo = {

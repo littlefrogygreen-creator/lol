@@ -370,7 +370,7 @@ export function createMock(params: URLSearchParams) {
                         notes: "• 新的選角畫面\n• 自動更新",
                         publishedAt: "2026-12-13T00:00:00Z",
                         exeUrl: "",
-                        sigUrl: "",
+                        exeSize: 0,
                     },
                     error: null,
                 };

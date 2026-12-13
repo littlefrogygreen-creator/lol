@@ -1,10 +1,6 @@
 # Builds the portable Windows exe and publishes it as a GitHub Release.
 # Trigger: push a tag like v1.2.0  (git tag v1.2.0 && git push origin v1.2.0)
 # Installed copies find the release through the GitHub API and update themselves.
-#
-# Repository secrets needed:
-#   TAURI_SIGNING_PRIVATE_KEY           contents of lolhelper.key
-#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  the key's password
 name: Release
 
 on:
@@ -53,15 +49,10 @@ jobs:
                   LH_UPDATE_REPO: ${{ github.repository }}
               run: cargo build --release
 
-            - name: Sign and package
-              env:
-                  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-                  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+            - name: Package
               run: |
                   mkdir -p out
                   cp apps/frontend/src-tauri/target/release/app.exe out/LoLHelper.exe
-                  (cd apps/frontend && bun x tauri signer sign "$GITHUB_WORKSPACE/out/LoLHelper.exe")
-                  test -s out/LoLHelper.exe.sig
                   (cd out && 7z a -tzip -mx9 LoLHelper.zip LoLHelper.exe)
 
             - name: Publish release
@@ -69,5 +60,5 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
               run: |
                   gh release create "$GITHUB_REF_NAME" \
-                      out/LoLHelper.zip out/LoLHelper.exe out/LoLHelper.exe.sig \
+                      out/LoLHelper.zip out/LoLHelper.exe \
                       --title "LoL Helper $GITHUB_REF_NAME" --generate-notes

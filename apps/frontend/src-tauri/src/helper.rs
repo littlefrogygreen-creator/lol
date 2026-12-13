@@ -658,7 +658,7 @@ fn start_ocr_thread(app: AppHandle, shared: SharedState) {
 
 /// Where the augment cards appear, as fractions of the game window (x, y, w, h).
 #[cfg(windows)]
-const AUGMENT_REGION: (f64, f64, f64, f64) = (0.08, 0.10, 0.84, 0.66);
+const AUGMENT_REGION: (f64, f64, f64, f64) = (0.06, 0.10, 0.82, 0.66);
 
 /// Reads the centre of the game window and returns the augment cards found there,
 /// in fractions of the game window.
@@ -729,7 +729,8 @@ fn set_augments(app: &AppHandle, shared: &Shared, hits: Vec<AugmentHit>, misses:
 
 /// Sample cards on screen for a few seconds, so the user can see what it looks like.
 pub fn preview_augments(app: &AppHandle, shared: &Shared) {
-    let picks = [(3081, 0.215), (1005, 0.432), (2043, 0.649)];
+    // Title positions measured from a 16:9 screenshot of the pick screen.
+    let picks = [(3081, 0.152), (1005, 0.425), (2043, 0.698)];
     let hits = picks
         .iter()
         .filter_map(|(id, x)| {
@@ -740,9 +741,9 @@ pub fn preview_augments(app: &AppHandle, shared: &Shared) {
                 tier: a.tier.clone(),
                 rarity: a.rarity.clone(),
                 x: *x,
-                y: 0.395,
-                w: 0.136,
-                h: 0.03,
+                y: 0.447,
+                w: 0.15,
+                h: 0.033,
                 score: 1.0,
             })
         })

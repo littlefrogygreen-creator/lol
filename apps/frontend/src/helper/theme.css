@@ -767,7 +767,8 @@
 /* ---------- augment tier badges (in-game) ---------- */
 .hx-aug-badge {
     position: absolute;
-    transform: translate(-50%, -135%);
+    /* centred on the card's top edge; the 推薦 pill sits above it */
+    transform: translate(-50%, -50%);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -775,7 +776,7 @@
     animation: hx-aug-in 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both;
 }
 @keyframes hx-aug-in {
-    from { opacity: 0; transform: translate(-50%, -100%) scale(0.7); }
+    from { opacity: 0; transform: translate(-50%, -20%) scale(0.7); }
 }
 .hx-aug-chip {
     display: flex;
@@ -799,6 +800,9 @@
     line-height: 1;
 }
 .hx-aug-pick {
+    position: absolute;
+    bottom: calc(100% + 0.6vh);
+    white-space: nowrap;
     font-family: "Noto Sans TC", sans-serif;
     font-weight: 900;
     font-size: 1.7vh;

@@ -1,14 +1,15 @@
 //! ARAM Mayhem: recognise the augment cards on screen from OCR'd lines.
 //!
-//! The card titles are matched against the tier list bundled with the frontend
-//! (`src/helper/data/mayhem-augments.json`), so the overlay can put each card's
-//! tier above it.
+//! Card titles are matched against every augment name (`augment-names.json`, from
+//! CommunityDragon) and rated with the tier list (`mayhem-augments.json`). Cards
+//! the tier list has not rated yet are still found, with an empty tier.
 
 use crate::text::{latin_only, normalize_name, similarity};
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
 const DATA: &str = include_str!("../../../src/helper/data/mayhem-augments.json");
+const NAMES: &str = include_str!("../../../src/helper/data/augment-names.json");
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Augment {
@@ -25,6 +26,20 @@ struct Data {
     augments: Vec<Augment>,
 }
 
+#[derive(Deserialize)]
+struct Name {
+    id: i64,
+    en: String,
+    zh: String,
+    #[serde(default)]
+    rarity: String,
+}
+
+#[derive(Deserialize)]
+struct Names {
+    augments: Vec<Name>,
+}
+
 struct Entry {
     aug: Augment,
     zh: String,
@@ -34,12 +49,27 @@ struct Entry {
 fn entries() -> &'static [Entry] {
     static LIST: OnceLock<Vec<Entry>> = OnceLock::new();
     LIST.get_or_init(|| {
-        let data: Data = serde_json::from_str(DATA).expect("bundled augment list");
-        data.augments
+        let data: Data = serde_json::from_str(DATA).expect("bundled tier list");
+        let mut list: Vec<Entry> = data
+            .augments
             .into_iter()
             .filter(|a| a.id.is_some())
             .map(|a| Entry { zh: normalize_name(&a.zh), en: latin_only(&normalize_name(&a.en)), aug: a })
-            .collect()
+            .collect();
+        // Every other augment, unrated. Same name twice (Arena and Mayhem copies): keep the
+        // newer, higher id.
+        let mut names: Names = serde_json::from_str(NAMES).expect("bundled augment names");
+        names.augments.sort_by(|a, b| b.id.cmp(&a.id));
+        for n in names.augments {
+            let zh = normalize_name(&n.zh);
+            let en = latin_only(&normalize_name(&n.en));
+            if zh.chars().count() < 2 || list.iter().any(|e| e.zh == zh || (!en.is_empty() && e.en == en)) {
+                continue;
+            }
+            let aug = Augment { id: Some(n.id), en: n.en, zh: n.zh, tier: String::new(), rarity: n.rarity };
+            list.push(Entry { aug, zh, en });
+        }
+        list
     })
 }
 
@@ -152,6 +182,9 @@ pub fn match_cards(lines: &[TextBox], width: f64, height: f64) -> Vec<AugmentHit
             best = row;
         }
     }
+    // Card titles are big text; names in other tools' side panels are much smaller.
+    let tallest = best.iter().map(|h| h.h).fold(0.0, f64::max);
+    best.retain(|h| h.h >= tallest * 0.6);
     // Side by side, not stacked text of a single card.
     best.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap());
     best.dedup_by(|b, a| (b.x + b.w / 2.0 - (a.x + a.w / 2.0)).abs() < 0.08);
@@ -210,6 +243,24 @@ mod tests {
         assert!(match_cards(&[line("命定武器", 300.0, 400.0)], 1920.0, 1080.0).is_empty());
         let chat = vec![line("[全部] 某某某: 閃現 3:20", 20.0, 800.0), line("凱特琳 擊殺了 犽宿", 900.0, 100.0)];
         assert!(match_cards(&chat, 1920.0, 1080.0).is_empty());
+    }
+
+    #[test]
+    fn small_text_beside_the_cards_is_ignored() {
+        // Layout from a 1920x1080 screenshot: three titles at y≈480, plus another
+        // tool's list on the right whose entry happens to sit on the same row.
+        let mut lines = vec![
+            line("Clown College", 360.0, 480.0),
+            line("Ultimate Awakening", 860.0, 482.0),
+            line("Snowball Roulette", 1370.0, 481.0),
+        ];
+        lines.push(TextBox { text: "Infinite Recursion".into(), x: 1650.0, y: 486.0, w: 120.0, h: 14.0 });
+        let hits = match_cards(&lines, 1920.0, 1080.0);
+        let ids: Vec<i64> = hits.iter().map(|h| h.id).collect();
+        assert_eq!(ids, vec![1310, 1349, 1342]);
+        // Snowball Roulette is not in the tier list yet: found, but unrated.
+        assert_eq!(hits[2].tier, "");
+        assert_eq!(hits[2].name, "雪球輪盤");
     }
 
     #[test]

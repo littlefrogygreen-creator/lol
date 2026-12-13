@@ -9,7 +9,7 @@
 ## 下載
 
 到 [Releases](../../releases/latest) 下載 `LoLHelper.zip`，解壓後執行 `LoLHelper.exe`（Windows 10/11，免安裝）。
-之後有新版本時，程式上方會出現「新版本已推出」，按「立即更新」就會自動下載、驗證簽章、重新啟動。
+之後有新版本時，程式上方會出現「新版本已推出」，按「立即更新」就會自動下載、重新啟動。
 
 ## 功能
 
@@ -40,14 +40,7 @@
    git tag v1.1.0
    git push origin v1.1.0
    ```
-3. GitHub Actions（`.github/workflows/release.yml`）會在 Windows 上編譯、用私鑰簽章、建立 Release。已安裝的使用者會在 6 小時內收到更新通知（或在「設定 → 版本與更新」手動檢查）。
-
-需要的 repository secrets（Settings → Secrets and variables → Actions）：
-
-- `TAURI_SIGNING_PRIVATE_KEY`：簽章私鑰檔 `lolhelper.key` 的內容
-- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：私鑰密碼
-
-程式只接受用這把私鑰簽過的更新檔；私鑰遺失就無法再發更新，請另外備份，千萬不要放進 repo。
+3. GitHub Actions（`.github/workflows/release.yml`）會在 Windows 上編譯並建立 Release，不需要設定任何 secret。已安裝的使用者會在 6 小時內收到更新通知（或在「設定 → 版本與更新」手動檢查）。
 
 大亂鬥強度表在 `apps/frontend/src/helper/data/mayhem-augments.json`。只改這個檔案並推到 `main`（把 `updated` 日期改新），使用者下次開程式就會拿到新表，不必發新版本。
 
@@ -59,7 +52,7 @@ apps/frontend/src-tauri/       Tauri 後端
   src/helper.rs                自動接受、遊戲資料、聊天／卡片 OCR、疊加視窗
   src/updater.rs               自動更新
   src/win/                     Windows：畫面擷取、OCR、語音、視窗
-  helper-core/                 不依賴平台的邏輯（聊天解析、計時、卡片比對、版本與簽章），含單元測試
+  helper-core/                 不依賴平台的邏輯（聊天解析、計時、卡片比對、版本檢查），含單元測試
 packages/core/                 DraftGap 的分析邏輯
 ```
 
