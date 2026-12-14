@@ -17,7 +17,6 @@ import type {
     Snapshot,
 } from "./api";
 import {
-    mockHighElo,
     mockRecommended,
     mockRuneContext,
     mockScout,
@@ -313,29 +312,6 @@ export function createMock(params: URLSearchParams) {
                     log = [];
                 }
                 return;
-            case "flash_toggle": {
-                const e = enemies[args.index];
-                if (!e) return;
-                if (e.readyAt && e.readyAt > gameTime()) {
-                    e.readyAt = null;
-                    e.usedAt = null;
-                } else use(args.index, gameTime(), "手動");
-                return;
-            }
-            case "flash_adjust": {
-                const e = enemies[args.index];
-                if (e?.readyAt) e.readyAt += args.delta;
-                return;
-            }
-            case "flash_reset":
-                for (const e of enemies)
-                    if (args.index == null || e.index === args.index) {
-                        e.readyAt = null;
-                        e.usedAt = null;
-                    }
-                return;
-            case "copy_summary":
-                return "犽宿 閃 18:31 | 李星 閃 18:51";
             case "set_overlay_edit":
                 overlayEdit = args.on;
                 return;
@@ -349,8 +325,6 @@ export function createMock(params: URLSearchParams) {
                 return mockRuneContext();
             case "get_recommended_runes":
                 return mockRecommended(args.championId);
-            case "get_highelo_runes":
-                return mockHighElo(args.championId);
             case "apply_rune_page":
                 if (params.has("runesfull"))
                     throw "符文頁已滿：請在客戶端刪掉一頁，或把目前這頁設成可編輯。";
@@ -379,29 +353,6 @@ export function createMock(params: URLSearchParams) {
             case "skip_accept":
                 skipped = args.skip;
                 return;
-            case "capture_preview": {
-                if (phase !== "live")
-                    throw "找不到遊戲視窗。請先進入遊戲（例如訓練模式）再開啟這個畫面。";
-                const auto = {
-                    x: 0.006 * (1080 / 1920),
-                    y: 0.5,
-                    w: 0.58 * (1080 / 1920),
-                    h: 0.345,
-                };
-                return {
-                    pngBase64: fakeGameShot(auto),
-                    ocrPngBase64: fakeOcrView(),
-                    width: 1280,
-                    height: 720,
-                    isGame: true,
-                    region: config.ocrRegion ?? auto,
-                    autoRegion: auto,
-                    lines: [
-                        "[14:02] Dondo (凱莎): 宿 已用閃現",
-                        "[14:03] TI Fuker (卡蜜兒): 等候 E: 3 秒",
-                    ],
-                };
-            }
             default:
                 return;
         }
@@ -410,77 +361,3 @@ export function createMock(params: URLSearchParams) {
     return { invoke };
 }
 
-/** A stand-in for the cleaned-up chat crop the OCR receives. */
-function fakeOcrView() {
-    const cv = document.createElement("canvas");
-    cv.width = 900;
-    cv.height = 300;
-    const g = cv.getContext("2d")!;
-    g.fillStyle = "#fff";
-    g.fillRect(0, 0, 900, 300);
-    g.fillStyle = "#000";
-    g.font = "bold 34px 'Noto Sans TC', sans-serif";
-    [
-        "[14:01] 無冠名人唐 (拉夫) 發出信號：敵人消失",
-        "[14:02] Dondo (凱莎): 犽宿 閃現",
-        "[14:03] TI Fuker (卡蜜兒): 等候 E: 3 秒",
-        "[14:04] 你已擊殺 李星",
-    ].forEach((t, i) => g.fillText(t, 14, 160 + i * 44));
-    return cv.toDataURL("image/png").split(",")[1];
-}
-
-/** A stand-in "game screenshot" for the chat-area picker in the web preview. */
-function fakeGameShot(chat: { x: number; y: number; w: number; h: number }) {
-    const W = 1280;
-    const H = 720;
-    const cv = document.createElement("canvas");
-    cv.width = W;
-    cv.height = H;
-    const g = cv.getContext("2d")!;
-    const bg = g.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, "#2d3b2a");
-    bg.addColorStop(0.5, "#3c4a33");
-    bg.addColorStop(1, "#24301f");
-    g.fillStyle = bg;
-    g.fillRect(0, 0, W, H);
-    // river + lanes
-    g.strokeStyle = "rgba(70,110,140,.55)";
-    g.lineWidth = 70;
-    g.beginPath();
-    g.moveTo(-50, 160);
-    g.bezierCurveTo(400, 300, 800, 380, 1330, 560);
-    g.stroke();
-    g.strokeStyle = "rgba(150,130,90,.35)";
-    g.lineWidth = 40;
-    g.beginPath();
-    g.moveTo(0, 700);
-    g.lineTo(1280, 40);
-    g.stroke();
-    // HUD bar + minimap
-    g.fillStyle = "#101418";
-    g.fillRect(380, 640, 520, 80);
-    g.strokeStyle = "#8a6a2f";
-    g.lineWidth = 3;
-    g.strokeRect(380, 640, 520, 80);
-    g.fillStyle = "#1b2a22";
-    g.fillRect(1080, 520, 200, 200);
-    g.strokeRect(1080, 520, 200, 200);
-    // chat
-    const cx = chat.x * W + 6;
-    let cy = chat.y * H + chat.h * H - 110;
-    g.font = "16px 'Microsoft JhengHei', 'Noto Sans TC', sans-serif";
-    const lines: [string, string][] = [
-        ["#8fd3ff", "[14:01] 無冠名人唐 (拉夫) 發出信號：敵人消失"],
-        ["#ffffff", "[14:02] Dondo (凱莎): 宿 已用閃現"],
-        ["#ffffff", "[14:03] TI Fuker (卡蜜兒): 等候 E: 3 秒"],
-        ["#c8c8c8", "[14:04] 你已擊殺 李星"],
-    ];
-    for (const [color, text] of lines) {
-        g.fillStyle = "rgba(0,0,0,.55)";
-        g.fillText(text, cx + 1, cy + 1);
-        g.fillStyle = color;
-        g.fillText(text, cx, cy);
-        cy += 24;
-    }
-    return cv.toDataURL("image/png").split(",")[1];
-}

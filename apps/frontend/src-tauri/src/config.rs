@@ -161,33 +161,6 @@ impl Default for HelperConfig {
     }
 }
 
-/// Automatic chat region: LoL's HUD scales with the window *height*, so the chat box
-/// is sized relative to the height (this also works for ultrawide resolutions).
-pub fn auto_chat_rect(client_w: i32, client_h: i32) -> (i32, i32, i32, i32) {
-    let h = client_h as f64;
-    let w = client_w as f64;
-    let x = (0.006 * h).round();
-    let y = (0.50 * h).round();
-    let rw = (0.58 * h).min(w * 0.55).round();
-    let rh = (0.345 * h).round();
-    (x as i32, y as i32, rw as i32, rh as i32)
-}
-
-pub fn chat_rect(cfg: &HelperConfig, client_w: i32, client_h: i32) -> (i32, i32, i32, i32) {
-    match cfg.ocr_region {
-        Some(r) => {
-            let w = client_w as f64;
-            let h = client_h as f64;
-            let x = (r.x.clamp(0.0, 1.0) * w).round() as i32;
-            let y = (r.y.clamp(0.0, 1.0) * h).round() as i32;
-            let rw = (r.w.clamp(0.01, 1.0) * w).round() as i32;
-            let rh = (r.h.clamp(0.01, 1.0) * h).round() as i32;
-            (x, y, rw.min(client_w - x).max(8), rh.min(client_h - y).max(8))
-        }
-        None => auto_chat_rect(client_w, client_h),
-    }
-}
-
 pub fn load(path: &PathBuf) -> HelperConfig {
     std::fs::read_to_string(path)
         .ok()

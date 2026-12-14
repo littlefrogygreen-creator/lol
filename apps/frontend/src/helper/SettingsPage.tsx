@@ -1,12 +1,11 @@
 import { ARCANE } from "./ddragon";
-import { Component, For, Show, createSignal } from "solid-js";
+import { Component, Show } from "solid-js";
 import { api } from "./api";
 import {
     chooseOverlayPosition,
     PlacementPreview,
     POSITION_OPTIONS,
 } from "./Overlay";
-import { RegionPicker } from "./RegionPicker";
 import { helper } from "./store";
 import { checkNow, installNow, progressLabel, updates } from "./update";
 import {
@@ -20,7 +19,6 @@ import {
     Toggle,
 } from "./ui";
 
-const SLOT_NAMES = ["上路", "打野", "中路", "下路", "輔助"];
 
 function updateDesc() {
     const i = updates.info();
@@ -36,13 +34,9 @@ export const SettingsPage: Component<{ openGuide: () => void }> = (props) => {
     const c = helper.config;
     const set = helper.updateConfig;
     const status = () => helper.state()?.status;
-    const [picker, setPicker] = createSignal(false);
 
     return (
         <div class="h-full overflow-y-auto hx-scroll px-6 pb-8 pt-2">
-            <Show when={picker()}>
-                <RegionPicker onClose={() => setPicker(false)} />
-            </Show>
             <div class="flex items-center gap-4 mb-5 max-w-[1400px] mx-auto pt-3">
                 <h1 class="hx-tc text-[40px] leading-none">設定</h1>
                 <span class="hx-body text-[14px] mt-2">改了會自動儲存</span>
@@ -84,18 +78,6 @@ export const SettingsPage: Component<{ openGuide: () => void }> = (props) => {
                                 ]}
                             />
                         </Row>
-                        <Row label="樣式">
-                            <Seg
-                                value={c.overlay.style}
-                                onChange={(v) =>
-                                    set((x) => (x.overlay.style = v))
-                                }
-                                options={[
-                                    { value: "list", label: "名字＋秒數" },
-                                    { value: "icons", label: "只有頭像" },
-                                ]}
-                            />
-                        </Row>
                         <Row label="大小">
                             <Range
                                 value={c.overlay.scale}
@@ -131,22 +113,6 @@ export const SettingsPage: Component<{ openGuide: () => void }> = (props) => {
                                         : "開始拖曳"}
                                 </button>
                             </Row>
-                            <Row label="水晶重生、巴龍／遠古龍計時">
-                                <Toggle
-                                    value={c.overlay.objectives}
-                                    onChange={(v) =>
-                                        set((x) => (x.overlay.objectives = v))
-                                    }
-                                />
-                            </Row>
-                            <Row label="只顯示冷卻中的敵人">
-                                <Toggle
-                                    value={c.overlay.onlyCooldown}
-                                    onChange={(v) =>
-                                        set((x) => (x.overlay.onlyCooldown = v))
-                                    }
-                                />
-                            </Row>
                             <Row label="透明度">
                                 <Range
                                     value={c.overlay.opacity}
@@ -156,17 +122,6 @@ export const SettingsPage: Component<{ openGuide: () => void }> = (props) => {
                                     format={(v) => `${Math.round(v * 100)}%`}
                                     onChange={(v) =>
                                         set((x) => (x.overlay.opacity = v))
-                                    }
-                                />
-                            </Row>
-                            <Row
-                                label="可以用滑鼠點"
-                                desc="開啟後點到計時的位置，遊戲收不到那一下。"
-                            >
-                                <Toggle
-                                    value={c.overlay.clickable}
-                                    onChange={(v) =>
-                                        set((x) => (x.overlay.clickable = v))
                                     }
                                 />
                             </Row>
@@ -215,36 +170,6 @@ export const SettingsPage: Component<{ openGuide: () => void }> = (props) => {
                             </button>
                         </Row>
                         <Advanced>
-                            <Row label="快好時提醒">
-                                <Toggle
-                                    value={c.voice.warn}
-                                    onChange={(v) =>
-                                        set((x) => (x.voice.warn = v))
-                                    }
-                                />
-                            </Row>
-                            <Row label="提前幾秒">
-                                <Range
-                                    value={c.tracker.warnBefore}
-                                    min={0}
-                                    max={60}
-                                    step={5}
-                                    format={(v) =>
-                                        v === 0 ? "不提醒" : `${v} 秒`
-                                    }
-                                    onChange={(v) =>
-                                        set((x) => (x.tracker.warnBefore = v))
-                                    }
-                                />
-                            </Row>
-                            <Row label="偵測到交閃時播報">
-                                <Toggle
-                                    value={c.voice.announceDetect}
-                                    onChange={(v) =>
-                                        set((x) => (x.voice.announceDetect = v))
-                                    }
-                                />
-                            </Row>
                             <Row label="自動接受時播報">
                                 <Toggle
                                     value={c.voice.announceAccept}
@@ -313,116 +238,6 @@ export const SettingsPage: Component<{ openGuide: () => void }> = (props) => {
                         </Row>
                     </Panel>
 
-                    <Panel title="閃現偵測">
-                        <Row label="讀聊天自動計時">
-                            <Toggle
-                                value={c.chatOcr}
-                                onChange={(v) => set((x) => (x.chatOcr = v))}
-                            />
-                        </Row>
-                        <Advanced>
-                            <Row
-                                label="銀河視界"
-                                desc="會看對手最近戰績有沒有帶（閃現冷卻縮短）。"
-                            >
-                                <Seg
-                                    value={c.tracker.cosmicMode}
-                                    onChange={(v) =>
-                                        set((x) => (x.tracker.cosmicMode = v))
-                                    }
-                                    options={[
-                                        { value: "never", label: "不算" },
-                                        {
-                                            value: "inspiration",
-                                            label: "自動判斷",
-                                        },
-                                        { value: "always", label: "都算" },
-                                    ]}
-                                />
-                            </Row>
-                            <Row
-                                label="聊天室範圍"
-                                desc={c.ocrRegion ? "自訂" : "自動"}
-                            >
-                                <Show when={c.ocrRegion}>
-                                    <button
-                                        class="hx-btn hx-btn-ghost hx-btn-sm"
-                                        onClick={() =>
-                                            set((x) => (x.ocrRegion = null))
-                                        }
-                                    >
-                                        改回自動
-                                    </button>
-                                </Show>
-                                <button
-                                    class="hx-btn hx-btn-ghost hx-btn-sm"
-                                    onClick={() => setPicker(true)}
-                                >
-                                    查看
-                                </button>
-                            </Row>
-                            <Row label="文字辨識語言">
-                                <select
-                                    class="hx-input"
-                                    value={c.ocrLanguage}
-                                    onChange={(e) =>
-                                        set(
-                                            (x) =>
-                                                (x.ocrLanguage =
-                                                    e.currentTarget.value),
-                                        )
-                                    }
-                                >
-                                    <option value="auto">自動</option>
-                                    <For each={status()?.ocrLanguages ?? []}>
-                                        {(l) => <option value={l}>{l}</option>}
-                                    </For>
-                                </select>
-                            </Row>
-                            <Row label="讀取頻率">
-                                <Range
-                                    value={c.ocrIntervalMs}
-                                    min={150}
-                                    max={1500}
-                                    step={50}
-                                    format={(v) => `${(v / 1000).toFixed(2)}s`}
-                                    onChange={(v) =>
-                                        set((x) => (x.ocrIntervalMs = v))
-                                    }
-                                />
-                            </Row>
-                            <Row
-                                label="直接讀遊戲視窗"
-                                desc="不會被 Discord、YouTube 等視窗擋住"
-                            >
-                                <Toggle
-                                    value={c.captureWindow}
-                                    onChange={(v) =>
-                                        set((x) => (x.captureWindow = v))
-                                    }
-                                />
-                            </Row>
-                            <Row label="記錄辨識過程（除錯用）">
-                                <Toggle
-                                    value={c.ocrDebug}
-                                    onChange={(v) => set((x) => (x.ocrDebug = v))}
-                                />
-                            </Row>
-                            <Row label="訊息延遲補正">
-                                <Range
-                                    value={c.tracker.pingDelay}
-                                    min={0}
-                                    max={6}
-                                    step={0.5}
-                                    format={(v) => `${v} 秒`}
-                                    onChange={(v) =>
-                                        set((x) => (x.tracker.pingDelay = v))
-                                    }
-                                />
-                            </Row>
-                        </Advanced>
-                    </Panel>
-
                     <Panel title="其他">
                         <Row label="自動切換分頁">
                             <Toggle
@@ -435,7 +250,7 @@ export const SettingsPage: Component<{ openGuide: () => void }> = (props) => {
                         <Advanced label="快捷鍵（選用）">
                             <Row
                                 label="啟用快捷鍵"
-                                desc="大部分人用 Tab 點閃現就夠了。"
+                                desc="用來移動或隱藏遊戲中的計時。"
                             >
                                 <Toggle
                                     value={c.hotkeys.enabled}
@@ -445,36 +260,6 @@ export const SettingsPage: Component<{ openGuide: () => void }> = (props) => {
                                 />
                             </Row>
                             <Show when={c.hotkeys.enabled}>
-                                <For each={SLOT_NAMES}>
-                                    {(name, i) => (
-                                        <Row label={`標記敵方${name}`}>
-                                            <HotkeyInput
-                                                value={
-                                                    c.hotkeys.slots[i()] ?? ""
-                                                }
-                                                onChange={(v) =>
-                                                    set(
-                                                        (x) =>
-                                                            (x.hotkeys.slots[
-                                                                i()
-                                                            ] = v),
-                                                    )
-                                                }
-                                            />
-                                        </Row>
-                                    )}
-                                </For>
-                                <Row label="複製計時">
-                                    <HotkeyInput
-                                        value={c.hotkeys.copySummary}
-                                        onChange={(v) =>
-                                            set(
-                                                (x) =>
-                                                    (x.hotkeys.copySummary = v),
-                                            )
-                                        }
-                                    />
-                                </Row>
                                 <Row label="拖曳計時位置">
                                     <HotkeyInput
                                         value={c.hotkeys.toggleOverlayEdit}

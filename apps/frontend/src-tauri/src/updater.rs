@@ -192,14 +192,15 @@ async fn install(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// Command-line flag for the relaunched copy: it waits a moment so this process can exit
+/// (and save its window state) first. Starting the exe directly, instead of through
+/// `cmd /C ping ... & start`, also looks far less like a dropper to antivirus heuristics.
+pub const AFTER_UPDATE_FLAG: &str = "--after-update";
+
 #[cfg(windows)]
 fn relaunch(exe: &Path) -> Result<(), String> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    // Wait ~2 s so this process has exited (and saved its window state) before the new one starts.
-    std::process::Command::new("cmd")
-        .raw_arg(format!("/C ping -n 3 127.0.0.1 >nul & start \"\" \"{}\"", exe.display()))
-        .creation_flags(CREATE_NO_WINDOW)
+    std::process::Command::new(exe)
+        .arg(AFTER_UPDATE_FLAG)
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("無法重新啟動：{e}"))

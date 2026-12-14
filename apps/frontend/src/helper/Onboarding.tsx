@@ -7,7 +7,7 @@ import {
     Switch,
     createSignal,
 } from "solid-js";
-import { Readiness } from "./FlashPage";
+import { Readiness } from "./Readiness";
 import {
     chooseOverlayPosition,
     PlacementPreview,
@@ -153,7 +153,7 @@ const Welcome: Component = () => {
     const features: [string, string, readonly [string, number], string][] = [
         ["選角 · 符文", "選角同步、三種符文推薦", ARCANE.caitlyn, "#1ee3ff"],
         ["對手", "開局自動查五位對手", ARCANE.vi, "#ff2d95"],
-        ["閃現", "秒數直接顯示在遊戲上", ARCANE.ekko, "#ff2d95"],
+        ["地圖", "水晶、巴龍、遠古龍計時", ARCANE.ekko, "#ff2d95"],
         ["大亂鬥", "增幅卡 S～D 排名", ARCANE.jinx, "#1ee3ff"],
     ];
     return (
@@ -229,17 +229,6 @@ const OverlayStep: Component = () => {
                         />
                     </div>
                     <div class="flex items-center gap-4">
-                        <span class="hx-tc w-20">樣式</span>
-                        <Seg
-                            value={c.overlay.style}
-                            onChange={(v) => set((x) => (x.overlay.style = v))}
-                            options={[
-                                { value: "list", label: "名字＋秒數" },
-                                { value: "icons", label: "只有頭像" },
-                            ]}
-                        />
-                    </div>
-                    <div class="flex items-center gap-4">
                         <span class="hx-tc w-20">語音提醒</span>
                         <Toggle
                             value={c.voice.enabled}
@@ -257,15 +246,10 @@ const DoneStep: Component = () => {
     const rows: [JSX.Element, string][] = [
         [
             <span class="hx-tc">照平常玩就好</span>,
-            "排隊、選角、載入、計時都會自動進行",
+            "排隊、選角、載入都會自動進行",
         ],
-        [
-            <span class="hx-tc inline-flex items-center gap-1.5">
-                按住 <span class="hx-kbd">Tab</span> → 點敵方閃現
-            </span>,
-            "你或隊友點了，就會自動開始計時",
-        ],
-        [<span class="hx-tc">快好時</span>, "語音會提醒你"],
+        [<span class="hx-tc">進入遊戲後</span>, "水晶、巴龍、遠古龍計時會顯示在遊戲上"],
+        [<span class="hx-tc">大亂鬥選卡時</span>, "每張卡上方會標出 S～D 等級"],
     ];
     return (
         <div class="grid grid-cols-[1fr_200px] gap-8 items-start">

@@ -352,28 +352,13 @@ export const RunesPage: Component<{ active: boolean }> = (props) => {
         () => (champId() ? ([champId(), position(), mapId()] as const) : null),
         ([c, p, m]) => api.getRecommendedRunes(c, p, m).catch(() => []),
     );
-    const [tick, setTick] = createSignal(0);
-    createEffect(() => {
-        if (!props.active) return;
-        const t = setInterval(() => setTick((n) => n + 1), 15000);
-        onCleanup(() => clearInterval(t));
-    });
-    const [highelo] = createResource(
-        () => (champId() ? ([champId(), position(), tick()] as const) : null),
-        ([c, p]) => api.getHighEloRunes(c, p).catch(() => null),
-    );
 
     const clientPages = (): CardPage[] | undefined =>
         recommended()?.map((page) => ({ page }));
-    const proPages = (): CardPage[] | undefined =>
-        highelo()?.pages.map((s) => ({
-            page: s.page,
-            meta: `${s.games} 場 · 勝率 ${Math.round((s.wins / Math.max(1, s.games)) * 100)}%`,
-        }));
     const enemies = () =>
         (ctx()?.enemies ?? []).filter((id) => id > 0).map(champByKey);
     const situational = (): CardPage[] | undefined => {
-        const base = highelo()?.pages[0]?.page ?? recommended()?.[0];
+        const base = recommended()?.[0];
         if (!base || enemies().length === 0) return undefined;
         const s = situationalPage(base, me(), enemies(), position());
         const same = samePage(s.page, base);
@@ -387,20 +372,6 @@ export const RunesPage: Component<{ active: boolean }> = (props) => {
                       : [],
             },
         ];
-    };
-    const crawlFooter = () => {
-        const st = highelo()?.state;
-        if (!st) return undefined;
-        if (st.crawling && st.playersTotal > 0)
-            return `收集高分段資料 ${st.playersDone}/${st.playersTotal}`;
-        if (st.samples > 0) return `${st.samples.toLocaleString()} 場菁英/宗師對局`;
-        return undefined;
-    };
-    const proEmpty = () => {
-        const st = highelo()?.state;
-        if (st?.error) return st.error;
-        if (st?.crawling) return "還在收集高分段對局，稍後再看";
-        return "這隻英雄的高分段樣本不夠";
     };
 
     return (
@@ -458,7 +429,7 @@ export const RunesPage: Component<{ active: boolean }> = (props) => {
                         </div>
                     }
                 >
-                    <div class="relative grid grid-cols-3 gap-5 items-stretch">
+                    <div class="relative grid grid-cols-2 gap-5 items-stretch">
                         <RuneCard
                             title="客戶端推薦"
                             color="#8f7bb0"
@@ -469,19 +440,9 @@ export const RunesPage: Component<{ active: boolean }> = (props) => {
                             empty="連上客戶端後顯示"
                         />
                         <RuneCard
-                            title="大神推薦"
-                            color="var(--pink)"
-                            i={1}
-                            name={`LH 大神 ${me()?.name ?? ""}`}
-                            pages={proPages()}
-                            loading={highelo.loading && !highelo()}
-                            empty={proEmpty()}
-                            footer={crawlFooter()}
-                        />
-                        <RuneCard
                             title="本局推薦"
                             color="var(--cyan)"
-                            i={2}
+                            i={1}
                             name={`LH 本局 ${me()?.name ?? ""}`}
                             pages={situational()}
                             empty="看到對手英雄後出現"

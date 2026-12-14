@@ -8,7 +8,6 @@ mod crash;
 mod helper;
 mod hotkeys;
 mod lcu;
-mod debuglog;
 mod runes;
 mod scout;
 mod updater;
@@ -20,7 +19,6 @@ use serde_json::Value;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use tauri::Manager;
-use tauri_plugin_clipboard_manager::ClipboardExt;
 
 // ---------------------------------------------------------------------------
 // DraftGap commands (champ select sync)
@@ -95,37 +93,9 @@ fn reset_helper_config(app: tauri::AppHandle, state: tauri::State<'_, SharedStat
 }
 
 #[tauri::command]
-fn flash_toggle(state: tauri::State<'_, SharedState>, index: usize) {
-    let now = state.now();
-    state.tracker.lock().unwrap().toggle(index, now);
-}
-
-#[tauri::command]
-fn flash_adjust(state: tauri::State<'_, SharedState>, index: usize, delta: f64) {
-    let now = state.now();
-    state.tracker.lock().unwrap().adjust(index, delta, now);
-}
-
-#[tauri::command]
-fn flash_reset(state: tauri::State<'_, SharedState>, index: Option<usize>) {
-    let mut t = state.tracker.lock().unwrap();
-    match index {
-        Some(i) => t.reset(i),
-        None => t.reset_all(),
-    }
-}
-
-#[tauri::command]
 fn set_preview(state: tauri::State<'_, SharedState>, on: bool) {
     let now = state.now();
     state.tracker.lock().unwrap().set_preview(on, now);
-}
-
-#[tauri::command]
-fn copy_summary(app: tauri::AppHandle, state: tauri::State<'_, SharedState>) -> String {
-    let text = state.tracker.lock().unwrap().summary_text(state.now());
-    let _ = app.clipboard().write_text(text.clone());
-    text
 }
 
 #[tauri::command]
@@ -173,11 +143,6 @@ async fn get_recommended_runes(
 }
 
 #[tauri::command]
-fn get_highelo_runes(state: tauri::State<'_, SharedState>, champion_id: i64, position: String) -> runes::HighEloResult {
-    runes::highelo_pages(&state, champion_id, &position)
-}
-
-#[tauri::command]
 async fn apply_rune_page(
     state: tauri::State<'_, SharedState>,
     name: String,
@@ -209,22 +174,13 @@ fn preview_augments(app: tauri::AppHandle, state: tauri::State<'_, SharedState>)
     helper::preview_augments(&app, &state);
 }
 
-#[tauri::command]
-async fn capture_preview(state: tauri::State<'_, SharedState>) -> Result<helper::PreviewImage, String> {
-    let tx = state.ocr_tx.lock().unwrap().clone().ok_or("此功能僅支援 Windows")?;
-    let (reply_tx, reply_rx) = std::sync::mpsc::channel();
-    tx.send(helper::OcrRequest::Preview(reply_tx)).map_err(|e| e.to_string())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        reply_rx
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .map_err(|_| "擷取逾時".to_string())?
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
 fn main() {
     crash::install();
+    if std::env::args().any(|a| a == updater::AFTER_UPDATE_FLAG) {
+        // Started by the updater: give the old copy time to exit first.
+        crash::log("relaunched after update");
+        std::thread::sleep(std::time::Duration::from_secs(2));
+    }
     let lcu = Arc::new(lcu::Lcu::new());
     crash::log("lcu client ready");
 
@@ -273,21 +229,15 @@ fn main() {
             get_helper_config,
             set_helper_config,
             reset_helper_config,
-            flash_toggle,
-            flash_adjust,
-            flash_reset,
             set_preview,
-            copy_summary,
             set_overlay_edit,
             overlay_commit_position,
             test_voice,
             skip_accept,
-            capture_preview,
             open_debug_folder,
             get_scout,
             get_rune_context,
             get_recommended_runes,
-            get_highelo_runes,
             apply_rune_page,
             get_augments,
             preview_augments,

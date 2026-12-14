@@ -1,31 +1,14 @@
 //! Rune suggestions backed by the League client:
 //! - the client's own recommended pages,
-//! - pages the server's top-ranked players used on the champion (collected slowly in
-//!   the background from their match history and cached on disk),
 //! - applying a page to the client.
+//!
+//! The old background collector of top-ranked players' rune pages was removed: it sent
+//! a steady stream of match-history requests through the player's own client.
 
 use crate::helper::SharedState;
-use helper_core::runes::{HighEloStore, PageStat};
-use helper_core::scout::{parse_match_history, RunePage};
+use helper_core::scout::RunePage;
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::path::PathBuf;
-use std::time::Duration;
-
-#[derive(Debug, Clone, Serialize, Default)]
-#[serde(rename_all = "camelCase")]
-pub struct HighEloState {
-    #[serde(skip)]
-    pub store: HighEloStore,
-    #[serde(skip)]
-    pub loaded: bool,
-    pub crawling: bool,
-    pub players_done: usize,
-    pub players_total: usize,
-    pub samples: usize,
-    pub updated_at: i64,
-    pub error: Option<String>,
-}
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -39,180 +22,10 @@ pub struct RuneContext {
     pub enemies: Vec<i64>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HighEloResult {
-    pub pages: Vec<PageStat>,
-    pub champion_games: usize,
-    pub state: HighEloState,
-}
-
-const REFRESH_SECS: i64 = 20 * 3600;
-const MAX_PLAYERS: usize = 220;
-const KEEP_DAYS: i64 = 21;
-
-fn store_path(shared: &SharedState) -> PathBuf {
-    shared
-        .config_path
-        .parent()
-        .map(|p| p.join("highelo-runes.json"))
-        .unwrap_or_else(|| PathBuf::from("highelo-runes.json"))
-}
-
-fn now_secs() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
-fn ensure_loaded(shared: &SharedState) {
-    let mut st = shared.highelo.lock().unwrap();
-    if st.loaded {
-        return;
-    }
-    st.loaded = true;
-    if let Ok(text) = std::fs::read_to_string(store_path(shared)) {
-        if let Ok(store) = serde_json::from_str::<HighEloStore>(&text) {
-            st.store = store;
-        }
-    }
-    st.samples = st.store.samples.len();
-    st.updated_at = st.store.updated_at;
-    st.players_done = st.store.done.len();
-}
-
-fn save(shared: &SharedState) {
-    let text = {
-        let st = shared.highelo.lock().unwrap();
-        serde_json::to_string(&st.store).unwrap_or_default()
-    };
-    let path = store_path(shared);
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let _ = std::fs::write(path, text);
-}
-
-fn idle_phase(phase: &str) -> bool {
-    matches!(phase, "None" | "Lobby" | "Matchmaking" | "EndOfGame" | "PreEndOfGame" | "WaitingForStats")
-}
-
-/// Every object with a "puuid" anywhere in `v`, with its league points if present.
-fn collect_puuids(v: &Value, out: &mut Vec<(String, i64)>) {
-    match v {
-        Value::Object(m) => {
-            if let Some(p) = m.get("puuid").and_then(|x| x.as_str()) {
-                if !p.is_empty() {
-                    let lp = m.get("leaguePoints").and_then(|x| x.as_i64()).unwrap_or(0);
-                    out.push((p.to_string(), lp));
-                }
-            }
-            for x in m.values() {
-                collect_puuids(x, out);
-            }
-        }
-        Value::Array(a) => a.iter().for_each(|x| collect_puuids(x, out)),
-        _ => {}
-    }
-}
-
-/// Background crawler: while the client is idle, read the ranked games of the server's
-/// Challenger / Grandmaster players (one player every ~1.5 s) and keep their rune pages.
-pub async fn crawler_loop(shared: SharedState) {
-    tokio::time::sleep(Duration::from_secs(20)).await;
-    let mut ladder: Vec<String> = Vec::new();
-    loop {
-        tokio::time::sleep(Duration::from_secs(15)).await;
-        if !shared.cfg().collect_highelo {
-            continue;
-        }
-        let phase = shared.status.lock().unwrap().phase.clone();
-        if !idle_phase(&phase) {
-            continue;
-        }
-        ensure_loaded(&shared);
-        let (fresh, done) = {
-            let st = shared.highelo.lock().unwrap();
-            (now_secs() - st.store.updated_at < REFRESH_SECS, st.store.done.clone())
-        };
-        if fresh {
-            continue;
-        }
-        if ladder.is_empty() {
-            let mut found = Vec::new();
-            for tier in ["CHALLENGER", "GRANDMASTER"] {
-                match shared.lcu.get(&format!("lol-ranked/v1/apex-leagues/RANKED_SOLO_5x5/{tier}")).await {
-                    Ok(v) => collect_puuids(&v, &mut found),
-                    Err(e) => shared.highelo.lock().unwrap().error = Some(e),
-                }
-            }
-            found.sort_by(|a, b| b.1.cmp(&a.1));
-            let mut seen = std::collections::HashSet::new();
-            ladder = found.into_iter().map(|(p, _)| p).filter(|p| seen.insert(p.clone())).take(MAX_PLAYERS).collect();
-            if ladder.is_empty() {
-                continue;
-            }
-        }
-        let todo: Vec<String> = ladder.iter().filter(|p| !done.contains(p)).cloned().collect();
-        {
-            let mut st = shared.highelo.lock().unwrap();
-            st.crawling = true;
-            st.players_total = ladder.len();
-            st.error = None;
-        }
-        let mut since_save = 0;
-        for puuid in todo {
-            let phase = shared.status.lock().unwrap().phase.clone();
-            if !idle_phase(&phase) || !shared.cfg().collect_highelo {
-                break; // champ select or game: pause, continue later
-            }
-            if let Ok(v) = shared
-                .lcu
-                .get(&format!("lol-match-history/v1/products/lol/{puuid}/matches?begIndex=0&endIndex=19"))
-                .await
-            {
-                let games = parse_match_history(&v, &puuid);
-                let mut st = shared.highelo.lock().unwrap();
-                st.store.add_games(&games);
-                st.store.done.push(puuid);
-                st.players_done = st.store.done.len();
-                st.samples = st.store.samples.len();
-            }
-            since_save += 1;
-            if since_save >= 10 {
-                since_save = 0;
-                save(&shared);
-            }
-            tokio::time::sleep(Duration::from_millis(1500)).await;
-        }
-        let finished = {
-            let mut st = shared.highelo.lock().unwrap();
-            st.crawling = false;
-            let finished = ladder.iter().all(|p| st.store.done.contains(p));
-            if finished {
-                st.store.updated_at = now_secs();
-                st.store.done.clear();
-                st.store.prune(now_secs() * 1000, KEEP_DAYS);
-                st.updated_at = st.store.updated_at;
-                st.samples = st.store.samples.len();
-            }
-            finished
-        };
-        if finished {
-            ladder.clear();
-        }
-        save(&shared);
-    }
-}
-
-pub fn highelo_pages(shared: &SharedState, champion_id: i64, position: &str) -> HighEloResult {
-    ensure_loaded(shared);
-    let st = shared.highelo.lock().unwrap();
-    HighEloResult {
-        pages: st.store.top_pages(champion_id, &position.to_uppercase(), 2),
-        champion_games: st.store.count(champion_id),
-        state: st.clone(),
+/// Deletes the cache the old high-elo collector left in the config folder.
+pub fn remove_old_cache(shared: &SharedState) {
+    if let Some(dir) = shared.config_path.parent() {
+        let _ = std::fs::remove_file(dir.join("highelo-runes.json"));
     }
 }
 
