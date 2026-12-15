@@ -223,17 +223,11 @@ export const SettingsPage: Component<{ openGuide: () => void }> = (props) => {
                         </Advanced>
                     </Panel>
 
-                    <Panel title="對手 · 符文">
+                    <Panel title="對手">
                         <Row label="開局自動查對手">
                             <Toggle
                                 value={c.scoutEnemies}
                                 onChange={(v) => set((x) => (x.scoutEnemies = v))}
-                            />
-                        </Row>
-                        <Row label="收集大神符文" desc="閒置時在背景讀取菁英/宗師對局">
-                            <Toggle
-                                value={c.collectHighelo}
-                                onChange={(v) => set((x) => (x.collectHighelo = v))}
                             />
                         </Row>
                     </Panel>
