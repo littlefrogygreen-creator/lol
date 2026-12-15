@@ -4,14 +4,11 @@ use crate::helper::SharedState;
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::Mutex;
-use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutEvent, ShortcutState};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
-    Slot(usize),
-    CopySummary,
     ToggleEdit,
     ToggleOverlay,
 }
@@ -50,16 +47,7 @@ pub fn handle(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
     let Some(map) = app.try_state::<HotkeyMap>() else { return };
     let Some(action) = map.0.lock().unwrap().get(&shortcut.id()).copied() else { return };
     let shared = app.state::<SharedState>();
-    let now = shared.now();
     match action {
-        Action::Slot(i) => {
-            shared.tracker.lock().unwrap().toggle(i, now);
-        }
-        Action::CopySummary => {
-            let text = shared.tracker.lock().unwrap().summary_text(now);
-            let _ = app.clipboard().write_text(text.clone());
-            let _ = app.emit("helper:copied", text);
-        }
         Action::ToggleEdit => {
             let v = !shared.overlay_edit.load(Ordering::Relaxed);
             shared.overlay_edit.store(v, Ordering::Relaxed);
@@ -82,15 +70,12 @@ pub fn apply(app: &AppHandle, shared: &SharedState) -> Vec<String> {
     let mut map = HashMap::new();
     let mut errors = Vec::new();
     if cfg.enabled {
-        let mut list: Vec<(String, Action)> = cfg
-            .slots
-            .iter()
-            .enumerate()
-            .map(|(i, k)| (k.clone(), Action::Slot(i)))
-            .collect();
-        list.push((cfg.copy_summary.clone(), Action::CopySummary));
-        list.push((cfg.toggle_overlay_edit.clone(), Action::ToggleEdit));
-        list.push((cfg.toggle_overlay.clone(), Action::ToggleOverlay));
+        // Enemy Flash slot keys (cfg.slots / cfg.copy_summary) are no longer registered:
+        // Riot does not allow tracking enemy summoner spell cooldowns.
+        let list: Vec<(String, Action)> = vec![
+            (cfg.toggle_overlay_edit.clone(), Action::ToggleEdit),
+            (cfg.toggle_overlay.clone(), Action::ToggleOverlay),
+        ];
         for (key, action) in list {
             if key.trim().is_empty() {
                 continue;

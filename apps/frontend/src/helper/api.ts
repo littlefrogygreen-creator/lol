@@ -296,24 +296,16 @@ export const api = {
     setConfig: (config: HelperConfig) =>
         call<string[]>("set_helper_config", { config }),
     resetConfig: () => call<HelperConfig>("reset_helper_config"),
-    toggle: (index: number) => call<void>("flash_toggle", { index }),
-    adjust: (index: number, delta: number) =>
-        call<void>("flash_adjust", { index, delta }),
-    reset: (index?: number) => call<void>("flash_reset", { index }),
     setPreview: (on: boolean) => call<void>("set_preview", { on }),
-    copySummary: () => call<string>("copy_summary"),
     setOverlayEdit: (on: boolean) => call<void>("set_overlay_edit", { on }),
     commitOverlayPosition: () => call<void>("overlay_commit_position"),
     testVoice: (text: string) => call<void>("test_voice", { text }),
-    capturePreview: () => call<PreviewImage>("capture_preview"),
     skipAccept: (skip: boolean) => call<void>("skip_accept", { skip }),
     openDebugFolder: () => call<string>("open_debug_folder"),
     getScout: () => call<ScoutState>("get_scout"),
     getRuneContext: () => call<RuneContext>("get_rune_context"),
     getRecommendedRunes: (championId: number, position: string, mapId: number) =>
         call<RunePage[]>("get_recommended_runes", { championId, position, mapId }),
-    getHighEloRunes: (championId: number, position: string) =>
-        call<HighEloResult>("get_highelo_runes", { championId, position }),
     applyRunePage: (name: string, page: RunePage) =>
         call<void>("apply_rune_page", { name, page }),
     getAugments: () => call<AugmentView>("get_augments"),

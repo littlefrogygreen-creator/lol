@@ -2,9 +2,8 @@
 
 use crate::config::{self, HelperConfig};
 use crate::lcu::Lcu;
-use helper_core::chat::{parse_line, ping_key, ChatDedupe, FlashPing};
 use helper_core::live::{parse_all_game_data, parse_champion_summary, parse_gameflow_session, ChampionTable};
-use helper_core::tracker::{AlertKind, GameChange, Snapshot, Tracker};
+use helper_core::tracker::{GameChange, Snapshot, Tracker};
 use serde::Serialize;
 use std::path::PathBuf;
 use helper_core::augments::AugmentHit;
@@ -50,26 +49,6 @@ pub struct HelperState {
     pub overlay: config::OverlayConfig,
 }
 
-pub enum OcrRequest {
-    Preview(std::sync::mpsc::Sender<Result<PreviewImage, String>>),
-}
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct PreviewImage {
-    pub png_base64: String,
-    pub width: usize,
-    pub height: usize,
-    /// The chat area exactly as the OCR receives it (after clean-up), if OCR is available.
-    pub ocr_png_base64: Option<String>,
-    /// Whether this is the game window (false = whole primary screen).
-    pub is_game: bool,
-    /// Current chat region in fractions of the image.
-    pub region: config::FracRect,
-    pub auto_region: config::FracRect,
-    pub lines: Vec<String>,
-}
-
 /// Augment cards currently on screen. Coordinates are fractions of the game window.
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -94,9 +73,7 @@ pub struct Shared {
     pub overlay_edit: AtomicBool,
     pub overlay_hidden_by_hotkey: AtomicBool,
     pub accept_skip: AtomicBool,
-    pub ocr_tx: Mutex<Option<std::sync::mpsc::Sender<OcrRequest>>>,
     pub scout: Mutex<crate::scout::ScoutState>,
-    pub highelo: Mutex<crate::runes::HighEloState>,
     #[cfg(windows)]
     pub speaker: crate::win::tts::Speaker,
 }
@@ -158,9 +135,7 @@ pub fn create(app: &AppHandle, lcu: Arc<Lcu>) -> SharedState {
         overlay_edit: AtomicBool::new(false),
         overlay_hidden_by_hotkey: AtomicBool::new(false),
         accept_skip: AtomicBool::new(false),
-        ocr_tx: Mutex::new(None),
         scout: Mutex::new(Default::default()),
-        highelo: Mutex::new(Default::default()),
         #[cfg(windows)]
         speaker: crate::win::tts::Speaker::new(),
     })
@@ -173,8 +148,7 @@ pub fn create(app: &AppHandle, lcu: Arc<Lcu>) -> SharedState {
 pub fn start(app: AppHandle, shared: SharedState) {
     tauri::async_runtime::spawn(lcu_loop(app.clone(), shared.clone()));
     tauri::async_runtime::spawn(live_loop(app.clone(), shared.clone()));
-    tauri::async_runtime::spawn(tick_loop(app.clone(), shared.clone()));
-    tauri::async_runtime::spawn(crate::runes::crawler_loop(shared.clone()));
+    crate::runes::remove_old_cache(&shared);
     #[cfg(windows)]
     {
         start_ocr_thread(app.clone(), shared.clone());
@@ -365,104 +339,17 @@ async fn live_loop(app: AppHandle, shared: SharedState) {
     }
 }
 
-async fn tick_loop(app: AppHandle, shared: SharedState) {
-    loop {
-        let now = shared.now();
-        let alerts = shared.tracker.lock().unwrap().tick(now);
-        let cfg = shared.cfg();
-        for a in alerts {
-            match a.kind {
-                AlertKind::Warn if cfg.voice.warn => {
-                    shared.say(&format!("{} 閃現 {} 秒後回來", a.champion_name, a.seconds_left.round()))
-                }
-                AlertKind::Ready => shared.say(&format!("{} 閃現好了", a.champion_name)),
-                _ => {}
-            }
-            let _ = app.emit("helper:alert", &a);
-        }
-        tokio::time::sleep(Duration::from_millis(250)).await;
-    }
-}
-
-/// What happened to one OCR'd line (for the debug log).
-pub struct LineReport {
-    pub raw: String,
-    /// "enemy name: kind" if the line was understood as a flash ping.
-    pub parsed: Option<String>,
-    /// Seconds between the message first appearing and now, if it was new.
-    pub fresh_ago: Option<f64>,
-    /// "計時開始" / "沒採用" when a new ping reached the timer.
-    pub outcome: Option<&'static str>,
-}
-
-/// Apply pings found in OCR lines. Shared by the OCR thread and tests.
-/// `captured_at`: `shared.now()` when the screenshot was taken (OCR itself takes a while).
-pub fn handle_ocr_lines(
-    shared: &Shared,
-    lines: &[String],
-    dedupe: &mut ChatDedupe,
-    captured_at: f64,
-) -> (Vec<FlashPing>, Vec<LineReport>) {
-    let now = shared.now();
-    let mut tracker = shared.tracker.lock().unwrap();
-    let candidates = tracker.candidates();
-    let parsed: Vec<Option<FlashPing>> = lines.iter().map(|l| parse_line(l, &candidates)).collect();
-    let keyed: Vec<(String, String)> = lines.iter().zip(&parsed).map(|(l, p)| (l.clone(), ping_key(p))).collect();
-    let fresh = dedupe.new_lines(&keyed, captured_at);
-    let mut report: Vec<LineReport> = lines
-        .iter()
-        .zip(&parsed)
-        .map(|(l, p)| LineReport {
-            raw: l.clone(),
-            parsed: p.as_ref().map(|p| {
-                let name = candidates
-                    .iter()
-                    .find(|c| c.is_enemy && c.index == p.enemy_index)
-                    .and_then(|c| c.names.first().cloned())
-                    .unwrap_or_default();
-                format!("{name} {:?} ({:.0}%)", p.kind, p.confidence * 100.0)
-            }),
-            fresh_ago: None,
-            outcome: None,
-        })
-        .collect();
-    let mut applied = Vec::new();
-    for f in fresh {
-        let ago = (now - f.first_seen).max(0.0);
-        report[f.index].fresh_ago = Some(ago);
-        if let Some(p) = &parsed[f.index] {
-            if tracker.apply_ping(p, now, ago) {
-                applied.push(p.clone());
-                report[f.index].outcome = Some("計時開始");
-            } else {
-                report[f.index].outcome = Some("沒採用（重複或過期）");
-            }
-        }
-    }
-    (applied, report)
-}
-
 #[cfg(windows)]
 fn start_ocr_thread(app: AppHandle, shared: SharedState) {
-    use crate::win::capture::{Capturer, Rect};
+    use crate::win::capture::Capturer;
     use crate::win::ocr::{self, Ocr};
     use crate::win::window::find_game_window;
-    use helper_core::image::{fingerprint, fingerprint_diff, preprocess_for_ocr};
-
-    let (tx, rx) = std::sync::mpsc::channel::<OcrRequest>();
-    *shared.ocr_tx.lock().unwrap() = Some(tx);
 
     std::thread::spawn(move || {
         ocr::init_thread();
         let mut capturer = Capturer::new();
         let mut engine: Option<Ocr> = None;
         let mut engine_lang = String::new();
-        let mut dedupe = ChatDedupe::default();
-        let mut debug = crate::debuglog::DebugLog::new(debug_dir(&shared));
-        let mut logged_enemies: Vec<String> = Vec::new();
-        let mut generation = u64::MAX;
-        let mut last_fp: Vec<u8> = Vec::new();
-        let mut last_ocr = Instant::now() - Duration::from_secs(60);
         let mut last_mode_check = Instant::now() - Duration::from_secs(60);
         let mut window_mode: &'static str = "";
         let mut last_aug = Instant::now() - Duration::from_secs(60);
@@ -505,30 +392,6 @@ fn start_ocr_thread(app: AppHandle, shared: SharedState) {
                 st.window_mode = window_mode.to_string();
             }
 
-            // Requests from the UI (region picker preview).
-            while let Ok(req) = rx.try_recv() {
-                match req {
-                    OcrRequest::Preview(reply) => {
-                        let result = build_preview(
-                            &shared,
-                            &cfg,
-                            &mut capturer,
-                            engine.as_ref(),
-                            game,
-                            cfg.capture_window && window_mode != "fullscreen",
-                        );
-                        let _ = reply.send(result);
-                    }
-                }
-            }
-
-            let gen = shared.game_generation.load(Ordering::Relaxed);
-            if gen != generation {
-                generation = gen;
-                dedupe.reset();
-                last_fp.clear();
-            }
-
             // ARAM Mayhem augment cards (independent of chat reading).
             let aug_on = cfg.aram_augments && engine.is_some() && {
                 let t = shared.tracker.lock().unwrap();
@@ -552,106 +415,10 @@ fn start_ocr_thread(app: AppHandle, shared: SharedState) {
                 set_augments(&app, &shared, Vec::new(), &mut aug_misses);
             }
 
-            let live = shared.tracker.lock().unwrap().is_live();
-            let active = cfg.chat_ocr && live && engine.is_some();
-            shared.status.lock().unwrap().ocr_active = active;
-            if !active {
-                std::thread::sleep(Duration::from_millis(500));
-                continue;
-            }
-            if cfg.ocr_debug {
-                let names: Vec<String> = shared
-                    .tracker
-                    .lock()
-                    .unwrap()
-                    .snapshot(shared.now())
-                    .enemies
-                    .iter()
-                    .map(|e| e.champion_name.clone())
-                    .collect();
-                if !names.is_empty() && names != logged_enemies {
-                    debug.game_started(&names);
-                    logged_enemies = names;
-                }
-            }
-            let Some(g) = game.filter(|g| !g.minimized && g.w > 100 && g.h > 100) else {
-                std::thread::sleep(Duration::from_millis(500));
-                continue;
-            };
-            let (rx_, ry, rw, rh) = config::chat_rect(&cfg, g.w, g.h);
-            let rect = Rect { x: g.x + rx_, y: g.y + ry, w: rw, h: rh };
-            let captured_at = shared.now();
-            let allow_window = cfg.capture_window && window_mode != "fullscreen";
-            let mut img = capturer.grab_game(g.hwnd, rect, allow_window);
-            // A screen capture also contains whatever is on top of the game: cut out our
-            // own windows at least.
-            let covered = match img.as_mut() {
-                Some((img, false)) => mask_own_windows(img, rect.x, rect.y, g.hwnd, shared.augment_hwnd.load(Ordering::Relaxed)),
-                _ => 0.0,
-            };
-            let img = img.map(|(img, _)| img);
-            {
-                let mut st = shared.status.lock().unwrap();
-                st.capture_method = capturer.method.to_string();
-                st.capture_error = capturer.last_error();
-                st.chat_covered = covered;
-            }
-            if let Some(img) = img {
-                let fp = fingerprint(&img);
-                let changed = fingerprint_diff(&fp, &last_fp) > 1.5;
-                if changed || last_ocr.elapsed() > Duration::from_secs(3) {
-                    last_fp = fp;
-                    last_ocr = Instant::now();
-                    let engine = engine.as_ref().unwrap();
-                    let pre = preprocess_for_ocr(&img, ocr_scale(&img, engine.max_dim));
-                    let t0 = Instant::now();
-                    match engine.recognize(&pre) {
-                        Ok(lines) => {
-                            let texts: Vec<String> = lines.into_iter().map(|l| l.text).collect();
-                            let (applied, report) =
-                                handle_ocr_lines(&shared, &texts, &mut dedupe, captured_at);
-                            if cfg.ocr_debug {
-                                let gt = shared.tracker.lock().unwrap().snapshot(shared.now()).game_time;
-                                debug.record(&crate::debuglog::Pass {
-                                    game_time: gt,
-                                    capture: capturer.method,
-                                    ocr_ms: t0.elapsed().as_millis() as u64,
-                                    delay_ms: ((shared.now() - captured_at) * 1000.0) as u64,
-                                    region: (rect.w, rect.h),
-                                    lines: &report,
-                                    crop: &img,
-                                    ocr_input: &pre,
-                                });
-                            }
-                            let mut st = shared.status.lock().unwrap();
-                            st.ocr_ms = t0.elapsed().as_millis() as u64;
-                            st.ocr_count += 1;
-                            st.ocr_error = None;
-                            st.last_ocr_lines = texts;
-                            drop(st);
-                            for p in applied {
-                                let name = shared
-                                    .tracker
-                                    .lock()
-                                    .unwrap()
-                                    .snapshot(shared.now())
-                                    .enemies
-                                    .get(p.enemy_index)
-                                    .map(|e| e.champion_name.clone())
-                                    .unwrap_or_default();
-                                shared.status.lock().unwrap().last_detection =
-                                    Some(format!("{name} ← {}", p.raw));
-                                let _ = app.emit("helper:detected", &p);
-                                if cfg.voice.announce_detect {
-                                    shared.say(&format!("{name} 沒有閃現"));
-                                }
-                            }
-                        }
-                        Err(e) => shared.status.lock().unwrap().ocr_error = Some(e),
-                    }
-                }
-            }
-            std::thread::sleep(Duration::from_millis(cfg.ocr_interval_ms.clamp(150, 2000)));
+            // Reading the game chat to time enemy Flash was removed: Riot does not allow
+            // tracking enemy summoner spell cooldowns. OCR is only used for augment cards.
+            shared.status.lock().unwrap().ocr_active = false;
+            std::thread::sleep(Duration::from_millis(300));
         }
     });
 }
@@ -753,13 +520,6 @@ pub fn preview_augments(app: &AppHandle, shared: &Shared) {
     *shared.augments.lock().unwrap() = view;
 }
 
-/// Upscale small chat text: 3x reads the tiny red enemy names noticeably better than 2x.
-#[cfg(windows)]
-fn ocr_scale(img: &helper_core::image::Bgra, max_dim: u32) -> f64 {
-    let longest = img.width.max(img.height).max(1) as f64;
-    (max_dim as f64 / longest).min(3.0)
-}
-
 /// Black out our own windows that sit above the game inside `img` (captured at screen
 /// position `ox, oy`), so the OCR never reads the helper's own text. Returns the share of
 /// the image that was covered.
@@ -768,7 +528,7 @@ fn mask_own_windows(img: &mut helper_core::image::Bgra, ox: i32, oy: i32, game_h
     let total = (img.width * img.height).max(1) as f64;
     let mut painted = 0usize;
     for (hwnd, (x, y, w, h)) in crate::win::window::own_windows_above(game_hwnd) {
-        // The badge window is mostly transparent and kept out of captures.
+        // The badge window covers the whole game but is mostly transparent: leave it.
         if hwnd == skip {
             continue;
         }
@@ -777,122 +537,9 @@ fn mask_own_windows(img: &mut helper_core::image::Bgra, ox: i32, oy: i32, game_h
     (painted as f64 / total).min(1.0)
 }
 
-/// Screen-capture fallback for the preview. The user just clicked in our window, so it is
-/// probably on top of the game: ask Windows to leave our windows out of this capture so
-/// the chat underneath shows; where that is not supported, black them out instead.
-#[cfg(windows)]
-fn screen_preview(
-    capturer: &mut crate::win::capture::Capturer,
-    rect: crate::win::capture::Rect,
-    game_hwnd: isize,
-) -> Result<helper_core::image::Bgra, String> {
-    use crate::win::window::{exclude_from_capture, own_windows_above};
-    let ours = own_windows_above(game_hwnd);
-    let mut excluded = true;
-    for (h, _) in &ours {
-        excluded &= exclude_from_capture(*h, true);
-    }
-    if !ours.is_empty() {
-        std::thread::sleep(Duration::from_millis(250));
-    }
-    let mut img = None;
-    for _ in 0..5 {
-        img = capturer.grab(rect);
-        if img.is_some() {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    for (h, _) in &ours {
-        exclude_from_capture(*h, false);
-    }
-    let mut img = img.ok_or("擷取畫面失敗")?;
-    if !excluded {
-        mask_own_windows(&mut img, rect.x, rect.y, game_hwnd, 0);
-    }
-    Ok(img)
-}
-
-#[cfg(windows)]
-fn build_preview(
-    shared: &Shared,
-    cfg: &HelperConfig,
-    capturer: &mut crate::win::capture::Capturer,
-    engine: Option<&crate::win::ocr::Ocr>,
-    game: Option<crate::win::window::GameWindow>,
-    allow_window: bool,
-) -> Result<PreviewImage, String> {
-    use crate::win::capture::Rect;
-    use helper_core::image::preprocess_for_ocr;
-    let _ = shared;
-    let (rect, is_game, g) = match game.filter(|g| !g.minimized) {
-        Some(g) => (Rect { x: g.x, y: g.y, w: g.w, h: g.h }, true, g),
-        None => return Err("找不到遊戲視窗。請在遊戲中（例如訓練模式）開啟此功能。".into()),
-    };
-    let mut img = None;
-    if allow_window {
-        for _ in 0..3 {
-            if let Some((i, true)) = capturer.grab_game(g.hwnd, rect, true) {
-                img = Some(i);
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
-    let img = match img {
-        Some(i) => i,
-        None => screen_preview(capturer, rect, g.hwnd)?,
-    };
-    let (cx, cy, cw, ch) = config::chat_rect(cfg, rect.w, rect.h);
-    let (ax, ay, aw, ah) = config::auto_chat_rect(rect.w, rect.h);
-    let frac = |x: i32, y: i32, w: i32, h: i32| config::FracRect {
-        x: x as f64 / rect.w as f64,
-        y: y as f64 / rect.h as f64,
-        w: w as f64 / rect.w as f64,
-        h: h as f64 / rect.h as f64,
-    };
-    let (lines, ocr_png_base64) = match engine {
-        Some(e) => {
-            let crop = img.crop(cx as usize, cy as usize, cw as usize, ch as usize);
-            let pre = preprocess_for_ocr(&crop, ocr_scale(&crop, e.max_dim));
-            let lines = e.recognize(&pre).map(|l| l.into_iter().map(|l| l.text).collect()).unwrap_or_default();
-            (lines, encode_png(&pre.downscale(900)).ok())
-        }
-        None => (vec![], None),
-    };
-    let small = img.downscale(1280);
-    Ok(PreviewImage {
-        png_base64: encode_png(&small)?,
-        width: small.width,
-        height: small.height,
-        ocr_png_base64,
-        is_game,
-        region: frac(cx, cy, cw, ch),
-        auto_region: frac(ax, ay, aw, ah),
-        lines,
-    })
-}
-
 #[allow(dead_code)]
 pub fn debug_dir(shared: &Shared) -> PathBuf {
     shared.config_path.parent().map(|p| p.join("debug")).unwrap_or_else(|| PathBuf::from("debug"))
-}
-
-fn encode_png(img: &helper_core::image::Bgra) -> Result<String, String> {
-    use base64::Engine;
-    Ok(base64::engine::general_purpose::STANDARD.encode(png_bytes(img)?))
-}
-
-pub fn png_bytes(img: &helper_core::image::Bgra) -> Result<Vec<u8>, String> {
-    let mut buf = Vec::new();
-    {
-        let mut enc = png::Encoder::new(&mut buf, img.width as u32, img.height as u32);
-        enc.set_color(png::ColorType::Rgba);
-        enc.set_depth(png::BitDepth::Eight);
-        let mut w = enc.write_header().map_err(|e| e.to_string())?;
-        w.write_image_data(&img.to_rgba()).map_err(|e| e.to_string())?;
-    }
-    Ok(buf)
 }
 
 // ---------------------------------------------------------------------------
@@ -900,18 +547,11 @@ pub fn png_bytes(img: &helper_core::image::Bgra) -> Result<Vec<u8>, String> {
 // ---------------------------------------------------------------------------
 
 pub fn overlay_logical_size(cfg: &config::OverlayConfig) -> (f64, f64) {
+    // Only objective timers (up to three) are shown; enemy Flash timers were removed.
     let s = cfg.scale.clamp(0.5, 2.5);
-    let (w, h) = match (cfg.style.as_str(), cfg.layout.as_str()) {
-        ("list", "horizontal") => (5.0 * 150.0 * s + 24.0, 64.0 * s + 32.0),
-        ("list", _) => (200.0 * s + 16.0, 5.0 * 56.0 * s + 32.0),
-        (_, "horizontal") => (5.0 * 74.0 * s + 16.0, 70.0 * s + 32.0),
-        _ => (74.0 * s + 16.0, 5.0 * 70.0 * s + 32.0),
-    };
-    // Room for up to three objective timers (they stay transparent when unused).
-    match (cfg.objectives, cfg.layout.as_str()) {
-        (false, _) => (w, h),
-        (true, "horizontal") => (w, h + 34.0 * s),
-        (true, _) => (w, h + 3.0 * 34.0 * s),
+    match cfg.layout.as_str() {
+        "horizontal" => (3.0 * 150.0 * s + 24.0, 34.0 * s + 32.0),
+        _ => (170.0 * s + 16.0, 3.0 * 34.0 * s + 32.0),
     }
 }
 
@@ -965,8 +605,6 @@ fn create_augment_window(app: &AppHandle) -> tauri::Result<()> {
     let _ = aug.set_ignore_cursor_events(true);
     #[cfg(windows)]
     if let Ok(h) = aug.hwnd() {
-        // Keep the badges out of our own screen captures (and stream captures).
-        crate::win::window::exclude_from_capture(h.0 as isize, true);
         state.augment_hwnd.store(h.0 as isize, Ordering::Relaxed);
     }
     crate::crash::log("augment window ready");
@@ -1091,7 +729,7 @@ fn start_overlay_thread(app: AppHandle, shared: SharedState) {
                 } else {
                     last_pos = None;
                 }
-                let interactive = edit || cfg.overlay.clickable;
+                let interactive = edit;
                 if last_mode != Some((interactive, edit)) {
                     let _ = win.set_ignore_cursor_events(!interactive);
                     // Never take focus from the game, except while dragging it around.

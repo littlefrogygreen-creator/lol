@@ -12,7 +12,6 @@ import toast from "solid-toast";
 import { api, onEvent, PHASE_LABEL } from "./api";
 import { AramPage } from "./AramPage";
 import { ARCANE, loadDDragon } from "./ddragon";
-import { FlashPage } from "./FlashPage";
 import { Onboarding } from "./Onboarding";
 import { RunesPage } from "./RunesPage";
 import { ScoutPage } from "./ScoutPage";
@@ -28,7 +27,6 @@ export type Tab =
     | "draft"
     | "runes"
     | "scout"
-    | "flash"
     | "map"
     | "aram"
     | "settings";
@@ -37,7 +35,6 @@ const TABS: { id: Tab; label: string }[] = [
     { id: "draft", label: "選角" },
     { id: "runes", label: "符文" },
     { id: "scout", label: "對手" },
-    { id: "flash", label: "閃現" },
     { id: "map", label: "地圖" },
     { id: "aram", label: "大亂鬥" },
     { id: "settings", label: "設定" },
@@ -137,25 +134,14 @@ export const Shell: Component = () => {
                 if (phase === "ChampSelect") setTab("draft");
             }),
             onEvent<string>("helper:game", () => {
-                if (helper.config.autoSwitchTab) setTab("flash");
+                if (helper.config.autoSwitchTab) setTab("map");
             }),
             onEvent<number>("helper:accepted", () =>
                 toast.success("已自動接受對戰", { duration: 3000 }),
             ),
-            onEvent<string>("helper:copied", (t) =>
-                toast.success(`已複製：${t}`, { duration: 3000 }),
-            ),
-            onEvent<{ enemyIndex: number }>("helper:detected", (p) => {
-                helper.poll(); // show the new timer now, not at the next poll
-                const e = snap()?.enemies[p.enemyIndex];
-                if (e)
-                    toast(`偵測到 ${e.championName} 交了閃現`, {
-                        duration: 4000,
-                    });
-            }),
         ]);
         onCleanup(() => subs.forEach((u) => u()));
-        // In the web preview, ?tab=flash etc. opens a page directly.
+        // In the web preview, ?tab=map etc. opens a page directly.
         const t = new URLSearchParams(location.search).get("tab") as Tab | null;
         if (t && TABS.some((x) => x.id === t)) setTab(t);
     });
@@ -181,11 +167,10 @@ export const Shell: Component = () => {
                     tab={tab()}
                     onTab={setTab}
                     live={(t) =>
-                        (t === "flash" &&
-                            (snap()?.phase === "live" ||
-                                snap()?.phase === "loading")) ||
                         (t === "draft" && status()?.phase === "ChampSelect") ||
-                        (t === "map" && snap()?.phase === "live")
+                        (t === "map" &&
+                            (snap()?.phase === "live" ||
+                                snap()?.phase === "loading"))
                     }
                 />
                 <div class="flex-1" />
@@ -228,9 +213,6 @@ export const Shell: Component = () => {
                 </TabPane>
                 <TabPane visible={tab() === "scout"}>
                     <ScoutPage active={tab() === "scout"} />
-                </TabPane>
-                <TabPane visible={tab() === "flash"}>
-                    <FlashPage goSettings={() => setTab("settings")} />
                 </TabPane>
                 <TabPane visible={tab() === "map"}>
                     <MapPage />

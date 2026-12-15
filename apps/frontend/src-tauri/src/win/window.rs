@@ -5,7 +5,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowW, GetClientRect, GetWindowRect, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, SetWindowDisplayAffinity, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    IsWindowVisible, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -109,11 +109,4 @@ pub fn own_windows_above(game_hwnd: isize) -> Vec<(isize, (i32, i32, i32, i32))>
         let _ = EnumWindows(Some(collect_above), LPARAM(&mut st as *mut AboveGame as isize));
     }
     st.found
-}
-
-/// Leave a window out of screen captures (Windows 10 2004+); the capture then shows what
-/// is underneath. Returns false where that is not supported.
-pub fn exclude_from_capture(hwnd: isize, exclude: bool) -> bool {
-    let mode = if exclude { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
-    unsafe { SetWindowDisplayAffinity(HWND(hwnd as *mut _), mode).is_ok() }
 }
